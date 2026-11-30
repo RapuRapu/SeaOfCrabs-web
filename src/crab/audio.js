@@ -1,5 +1,5 @@
 const SILENT = 0.0001;
-const NOISE_SECONDS = 2;
+const NOISE_SECONDS = 4;
 const MAX_VOICES = 16;
 const HEARING_DISTANCE = 45;
 const MUSIC_TEMPO = 76;
@@ -46,7 +46,7 @@ export function createAudio({ context = null } = {}) {
   const voiceEnds = [];
   const volumes = { music: 0.55, effects: 0.8 };
   const music = { playing: false, mood: 'calm', nextBeat: 0, beat: 0, timer: 0, melodyNote: 2 };
-  const ambience = { started: false, waveIntensity: 0.6, wind: 0, underwater: false };
+  const ambience = { started: false, waveIntensity: 0.6, wind: 0, rain: 0, underwater: false };
 
   function ensure() {
     if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -224,6 +224,8 @@ export function createAudio({ context = null } = {}) {
       for (let flap = 0; flap < 4; flap++) end = Math.max(end, noise(at + flap * 0.14, 0.12, out, { type: 'lowpass', frequency: 900, endFrequency: 300, peak: 0.32, attack: 0.02 }));
       return end;
     },
+    thunderFar: (at, out) => Math.max(noise(at, 3.2, out, { type: 'lowpass', frequency: 260, endFrequency: 90, q: 0.7, peak: 0.55, attack: 0.35 }), noise(at + 0.4, 2.2, out, { type: 'lowpass', frequency: 160, endFrequency: 60, q: 0.9, peak: 0.4, attack: 0.5 })),
+    thunderNear: (at, out) => Math.max(noise(at, 0.18, out, { type: 'highpass', frequency: 1800, peak: 0.6, attack: 0.002 }), noise(at + 0.03, 0.5, out, { type: 'lowpass', frequency: 1400, endFrequency: 200, peak: 0.7, attack: 0.01 }), SOUNDS.thunderFar(at + 0.15, out)),
     fishPlop: (at, out) => Math.max(tone(at, 0.08, out, { frequency: 1100 * variation(0.2), endFrequency: 260, peak: 0.22 }), noise(at, 0.05, out, { frequency: 1800, q: 1, peak: 0.05 })),
     craft: (at, out) => {
       let end = 0;
@@ -394,7 +396,18 @@ export function createAudio({ context = null } = {}) {
     windWobbleDepth.gain.value = 160;
     windWobble.connect(windWobbleDepth).connect(windFilter.frequency);
     windWobble.start();
-    Object.assign(ambience, { waveSwell, waveLevel, waveFilter, windLevel, nextSwell: audio.currentTime });
+    const rainSource = audio.createBufferSource();
+    rainSource.buffer = noiseBuffer;
+    rainSource.loop = true;
+    rainSource.loopStart = 1.1;
+    const rainFilter = audio.createBiquadFilter();
+    rainFilter.type = 'highpass';
+    rainFilter.frequency.value = 1300;
+    const rainLevel = audio.createGain();
+    rainLevel.gain.value = 0;
+    rainSource.connect(rainFilter).connect(rainLevel).connect(nodes.ambienceBus);
+    rainSource.start();
+    Object.assign(ambience, { waveSwell, waveLevel, waveFilter, windLevel, rainLevel, nextSwell: audio.currentTime });
     ambience.timer = setInterval(scheduleSwells, 500);
     scheduleSwells();
   }
@@ -415,13 +428,14 @@ export function createAudio({ context = null } = {}) {
     }
   }
 
-  function setAmbience({ waveIntensity = ambience.waveIntensity, wind = ambience.wind, underwater = ambience.underwater } = {}) {
-    Object.assign(ambience, { waveIntensity, wind, underwater });
+  function setAmbience({ waveIntensity = ambience.waveIntensity, wind = ambience.wind, rain = ambience.rain, underwater = ambience.underwater } = {}) {
+    Object.assign(ambience, { waveIntensity, wind, rain, underwater });
     if (!nodes) return;
     const now = audio.currentTime;
     if (ambience.started) {
       ambience.waveLevel.gain.setTargetAtTime(waveIntensity * 0.5, now, 0.4);
       ambience.windLevel.gain.setTargetAtTime(wind * 0.35, now, 0.6);
+      ambience.rainLevel.gain.setTargetAtTime(rain * 0.3, now, 0.8);
     }
     nodes.underwaterFilter.frequency.setTargetAtTime(underwater ? 650 : 20000, now, 0.15);
   }
@@ -440,6 +454,7 @@ export function createAudio({ context = null } = {}) {
   }
 
   return {
+    now: () => (audio ? audio.currentTime : 0),
     soundNames: Object.keys(SOUNDS),
     get context() {
       return ensure();

@@ -25,6 +25,9 @@ export const seaUniforms = {
   uZenithColor: { value: lighting.zenithColor },
   uCrabPosition: { value: new THREE.Vector3(0, -1000, 0) },
   uLightLevel: { value: new THREE.Color(1, 1, 1) },
+  uRainWetness: { value: 0 },
+  uRain: { value: 0 },
+  uWind: { value: new THREE.Vector3(0, 1, 0) },
 };
 
 export const SEA_LEVELS_GLSL = /* glsl */ `
@@ -41,6 +44,9 @@ uniform vec3 uSunColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uZenithColor;
 uniform vec3 uLightLevel;
+uniform float uRainWetness;
+uniform float uRain;
+uniform vec3 uWind;
 
 vec2 retainedUv(vec2 xz) {
   return (xz - uWorldMin) / uWorldExtent;
@@ -89,6 +95,7 @@ float seaPoolWeight = smoothstep(0.22, 0.5, seaPool.g);
 float seaWetLine = mix(uWetLevel, max(uWetLevel, seaPool.b + 0.3), seaPoolWeight);
 float seaAboveWater = vSeaWorld.y - mix(uSeaLevel, max(uSeaLevel, seaPool.b), seaPoolWeight);
 float seaWet = 1.0 - smoothstep(0.0, 0.55, vSeaWorld.y - seaWetLine - seaWetEdge);
+seaWet = max(seaWet, uRainWetness * (0.7 + 0.3 * texture2D(uNoise, vSeaWorld.xz * 0.05).g));
 #ifdef SEA_BODY_WETNESS
   float seaBelowWetTop = uBodyWetTop - vSeaWorld.y;
   float seaTideLine = smoothstep(0.0, 0.03, seaBelowWetTop) * (1.0 - smoothstep(0.07, 0.16, seaBelowWetTop));

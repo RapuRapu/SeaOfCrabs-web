@@ -64,6 +64,25 @@ vec3 worldFromDepth(vec2 uv, float depth) {
   return world.xyz / world.w;
 }
 
+float rainHash(vec2 cell) {
+  return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec2 rainRings(vec2 point) {
+  vec2 total = vec2(0.0);
+  for (int layer = 0; layer < 2; layer++) {
+    vec2 scaled = point * (1.6 + float(layer) * 0.9) + float(layer) * 7.13;
+    vec2 cell = floor(scaled);
+    vec2 local = fract(scaled) - 0.5 - (vec2(rainHash(cell), rainHash(cell + 3.7)) - 0.5) * 0.5;
+    float age = fract(uTime * 0.9 + rainHash(cell + 9.1));
+    float radius = age * 0.5;
+    float fromCenter = length(local);
+    float ring = sin(clamp((fromCenter - radius) * 40.0, -3.1416, 3.1416)) * (1.0 - age) * smoothstep(0.0, 0.05, radius) * (1.0 - smoothstep(0.0, 0.08, abs(fromCenter - radius)));
+    total += (local / max(fromCenter, 0.001)) * ring * 0.35;
+  }
+  return total;
+}
+
 void main() {
   vec2 uv = gl_FragCoord.xy * uInverseResolution;
   float sceneDepth = texture2D(tDepth, uv).r;
@@ -83,7 +102,9 @@ void main() {
   float inPool = smoothstep(0.08, 0.3, texture2D(uRetained, retainedUv(point)).g) * step(uSeaLevel, retainedLevel(point));
   slope *= mix(0.35, 1.0, calmNearShore) * mix(1.0, 0.55, inPool);
   vec3 ripple = rippleSlopeAndCrest(point);
+  slope *= 1.0 + uWind.z * 1.6;
   slope += ripple.xy;
+  slope += rainRings(point) * uRain;
   vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
 
   vec2 edgeFade = smoothstep(vec2(0.0), vec2(0.04), uv) * (1.0 - smoothstep(vec2(0.96), vec2(1.0), uv));
@@ -129,6 +150,8 @@ void main() {
   float sandFloor = 1.0 - texture2D(tScene, uv).a;
   float foam = foamBand * foamBand * smoothstep(0.5, 0.72, foamLace + 0.24 * foamBand) * (1.0 - inPool) * sandFloor * sandFloor;
   color = mix(color, vec3(1.02, 1.0, 0.96) * uLightLevel, min(1.0, foam) * 0.65);
+  float whitecap = smoothstep(0.66, 0.82, swellA.r * 0.6 + swellB.g * 0.5) * smoothstep(0.45, 1.0, uWind.z) * calmNearShore;
+  color = mix(color, vec3(0.95, 0.97, 0.98) * uLightLevel, whitecap * 0.6);
 
   float channelFlow = texture2D(uRetained, retainedUv(point)).a;
   if (channelFlow > 0.01) {

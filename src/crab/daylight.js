@@ -43,10 +43,14 @@ export function createDaylight(lighting, lightLevel) {
   const sunDirection = new THREE.Vector3();
   const moonDirection = new THREE.Vector3();
   const moonGlow = new THREE.Color();
+  const grey = new THREE.Color();
+  const flashTint = new THREE.Color();
   const moonTint = (strength) => moonGlow.copy(MOON).multiplyScalar(strength);
   const state = { sunElevation: 1, moonLight: 0, daylight: 1, environmentIntensity: DAY_ENVIRONMENT, isNight: false };
 
-  function update(worldTime) {
+  function update(worldTime, weather = null, flash = 0) {
+    const cloud = weather ? weather.cloud : 0;
+    const fogginess = weather ? weather.fog : 0;
     const hourAngle = (dayFraction(worldTime) - 0.5) * Math.PI * 2;
     const phase = moonPhase(worldTime);
     skyDirection(hourAngle, sunDirection);
@@ -66,13 +70,24 @@ export function createDaylight(lighting, lightLevel) {
     lighting.zenithColor.copy(ZENITH_DAY).lerp(ZENITH_DUSK, golden).lerp(ZENITH_NIGHT, dusk).add(moonTint(moonLight * 0.03));
     lighting.horizonColor.copy(HORIZON_DAY).lerp(HORIZON_GOLDEN, golden).lerp(HORIZON_NIGHT, dusk).add(moonTint(moonLight * 0.03));
     lighting.hazeColor.copy(HAZE_DAY).lerp(HAZE_GOLDEN, golden).lerp(HAZE_NIGHT, dusk).add(moonTint(moonLight * 0.025));
-    lightLevel.setRGB(1, 1, 1).lerp(LIGHT_LEVEL_NIGHT, dusk).add(moonTint(moonLight * 0.12));
+    const greyness = cloud * 0.8;
+    const overcastBrightness = 1 - cloud * 0.45;
+    grey.setRGB(0.55, 0.58, 0.6).multiplyScalar(daylight * overcastBrightness + 0.03);
+    lighting.zenithColor.lerp(grey, greyness);
+    lighting.horizonColor.lerp(grey, greyness);
+    lighting.hazeColor.lerp(grey, Math.max(greyness, fogginess * 0.85));
+    lighting.sunColor.multiplyScalar(1 - cloud * 0.93);
+    if (flash > 0) {
+      lighting.sunColor.add(flashTint.setRGB(2.2, 2.3, 2.8).multiplyScalar(flash));
+      lighting.hazeColor.lerp(flashTint.setRGB(0.6, 0.62, 0.7), flash * 0.5);
+    }
+    lightLevel.setRGB(1, 1, 1).lerp(LIGHT_LEVEL_NIGHT, dusk).add(moonTint(moonLight * 0.12)).multiplyScalar(1 - cloud * 0.35).addScalar(flash * 0.6);
     Object.assign(state, {
       sunElevation,
       moonLight,
       daylight,
       isNight: daylight < 0.05,
-      environmentIntensity: DAY_ENVIRONMENT * daylight + NIGHT_ENVIRONMENT * dusk + MOON_ENVIRONMENT * moonLight + TWILIGHT_ENVIRONMENT * twilight,
+      environmentIntensity: (DAY_ENVIRONMENT * daylight * (1 + cloud * 1.1) + NIGHT_ENVIRONMENT * dusk + MOON_ENVIRONMENT * moonLight * (1 - cloud) + TWILIGHT_ENVIRONMENT * twilight) + flash * 1.2,
     });
     return state;
   }

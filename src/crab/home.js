@@ -42,6 +42,10 @@ export function createHome(scene, world, quality, saved) {
   const meshes = new Map();
   const blockedCells = new Map();
   let workshopModel = null;
+  const damagedMaterial = material.clone();
+  damagedMaterial.color.setRGB(0.32, 0.27, 0.24);
+  damagedMaterial.customProgramCacheKey = material.customProgramCacheKey;
+  damagedMaterial.onBeforeCompile = material.onBeforeCompile;
 
   const yardRing = buildYardRing();
   yardRing.visible = false;
@@ -99,6 +103,29 @@ export function createHome(scene, world, quality, saved) {
       meshes.set(station, mesh);
     }
     blockStation(station);
+    showDamage(station);
+  }
+
+  function showDamage(station) {
+    const mesh = meshes.get(station);
+    if (!mesh) return;
+    const tilt = station.damaged ? 0.12 : 0;
+    if (station.kind === 'workshop') {
+      mesh.traverse((child) => {
+        if (!child.isMesh) return;
+        if (!child.userData.originalColor && child.material.color) child.userData.originalColor = child.material.color.clone();
+        if (child.userData.originalColor) {
+          child.material = child.userData.ownMaterial || (child.userData.ownMaterial = child.material.clone());
+          child.material.color.copy(child.userData.originalColor).multiplyScalar(station.damaged ? 0.35 : 1);
+        }
+      });
+    } else mesh.material = station.damaged ? damagedMaterial : material;
+    mesh.rotation.z = tilt;
+  }
+
+  function setDamaged(station, damaged) {
+    station.damaged = damaged;
+    showDamage(station);
   }
 
   function attachStations(workshop) {
@@ -187,6 +214,8 @@ export function createHome(scene, world, quality, saved) {
     state,
     yard: YARD,
     wakeSpot: SHELTER_WAKE_SPOT,
+    shelterSpot: { x: (SHELTER.log.lowX + SHELTER.log.highX) / 2, z: (SHELTER.log.lowZ + SHELTER.log.highZ) / 2 },
+    setDamaged,
     isInYard,
     stationSpot,
     placementProblem,

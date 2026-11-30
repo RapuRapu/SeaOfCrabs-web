@@ -4,6 +4,9 @@ import { createPerformanceMonitor } from '../performance.js';
 import { QUALITY_LEVELS, chosenQualityName, storeQualityName } from './quality.js';
 import { seaUniforms, SEA_COMMON_GLSL, lighting, cutawayUniforms } from './seaside.js';
 import { createDaylight, clockText, dayStartTime, DAY_SECONDS } from './daylight.js';
+import { createWeather, WEATHER_KINDS, FORCEABLE_WEATHER } from './weather.js';
+import { createRain } from './rain.js';
+import { createLightning } from './lightning.js';
 import { createNoiseTexture, createWaveGradientTexture } from './textures.js';
 import { createWorld, TIDE_MIDDLE, TIDE_AMPLITUDE, TIDE_PERIOD_SECONDS, HOME_BEACH_ENEMIES, REEF_ENEMIES, CAMP_ENEMIES, CAMP, isInCamp, HOLD_ENEMIES, HOLD, isInHold, PLAY_BOUNDS, relocateLegacyPoint } from './world.js';
 import { createPipeline } from './pipeline.js';
@@ -43,6 +46,7 @@ import { createFog, remapFog } from './fog.js';
 import { createMapView } from './mapView.js';
 
 const searchParameters = new URLSearchParams(location.search);
+const weather = createWeather();
 const screenshotPose = searchParameters.has('pose') ? Number(searchParameters.get('pose')) : null;
 const isScreenshotMode = screenshotPose !== null;
 const qualityName = chosenQualityName(searchParameters);
@@ -383,6 +387,8 @@ function buildSkyEnvironment() {
 scene.environment = buildSkyEnvironment();
 scene.environmentIntensity = 0.55;
 const daylight = createDaylight(lighting, seaUniforms.uLightLevel.value);
+const rain = createRain(scene, seaUniforms.uLightLevel.value);
+const lightning = createLightning(scene);
 
 const sun = new THREE.DirectionalLight(lighting.sunColor, 4.2);
 sun.castShadow = true;
@@ -996,7 +1002,143 @@ let paused = false;
 const heldKeys = new Set();
 
 function seaLevelAt(worldTime) {
-  return TIDE_MIDDLE + TIDE_AMPLITUDE * Math.sin((worldTime / TIDE_PERIOD_SECONDS) * Math.PI * 2);
+  return TIDE_MIDDLE + TIDE_AMPLITUDE * Math.sin((worldTime / TIDE_PERIOD_SECONDS) * Math.PI * 2) + weather.surgeAt(worldTime);
+}
+
+const WEATHER_NEWS = {
+  clear: 'The sky clears',
+  partly: 'Clouds drift in from the sea',
+  overcast: 'A grey lid of cloud covers the sky',
+  rain: 'Rain starts to fall',
+  fog: 'Fog rolls in from the sea — you can barely see',
+  thunder: 'Thunderstorm! Lightning strikes the highest points — stay low',
+  gale: 'Gale! The storm surge is rising over the beach',
+};
+const WEATHER_WARNINGS = {
+  thunder: 'Hot and still — thunderheads are building over the dunes',
+  gale: 'The wind is rising and the swell grows — a storm is coming',
+};
+const RAIN_WETTING_SECONDS = 20;
+const RAIN_DRYING_SECONDS = 120;
+const LIGHTNING_MINIMUM_GAP = 4;
+const LIGHTNING_EXTRA_GAP = 10;
+const LIGHTNING_CRAB_CHANCE = 0.006;
+const LIGHTNING_CRAB_DAMAGE_SHARE = 0.7;
+const LIGHTNING_REACH = 2.2;
+const LIGHTNING_TARGET_SEARCH = 10;
+const THUNDER_UNITS_PER_SECOND = 28;
+const SHELTER_REACH = 4.5;
+const FLOOD_CHECK_SECONDS = 1;
+const HEADWIND_SLOWDOWN = 0.35;
+const weatherMemory = { kind: null, slotIndex: null, nextStrikeIn: LIGHTNING_MINIMUM_GAP, floodCheckIn: 0, rainWetness: 0 };
+
+const isSheltered = () => Math.hypot(player.x - home.shelterSpot.x, player.z - home.shelterSpot.z) < SHELTER_REACH;
+
+function headwindFactor() {
+  const against = -(Math.sin(player.heading) * weather.state.windX + Math.cos(player.heading) * weather.state.windZ);
+  return 1 - HEADWIND_SLOWDOWN * weather.state.wind * Math.max(0, against) * THREE.MathUtils.smoothstep(weather.state.wind, 0.5, 1);
+}
+
+function updateWeather(deltaTime) {
+  const now = weather.sample(save.worldTime);
+  lightning.update(deltaTime);
+  if (weatherMemory.kind !== now.kind) {
+    if (weatherMemory.kind !== null) {
+      hud.log('notice', `${WEATHER_KINDS[now.kind].icon} ${WEATHER_NEWS[now.kind]}`);
+      if (weatherMemory.kind === 'gale' && now.kind !== 'gale') {
+        const returned = resources.washAshore(player);
+        hud.log('progress', `The storm washed ${returned ? `${returned} things` : 'wreckage'} ashore — search the beach`);
+      }
+    }
+    weatherMemory.kind = now.kind;
+  }
+  if (weatherMemory.slotIndex !== now.slotIndex) {
+    if (weatherMemory.slotIndex !== null && WEATHER_WARNINGS[now.nextKind] && now.nextKind !== now.kind) hud.log('notice', WEATHER_WARNINGS[now.nextKind]);
+    weatherMemory.slotIndex = now.slotIndex;
+  }
+  const wettingRate = now.rain > weatherMemory.rainWetness ? 1 / RAIN_WETTING_SECONDS : 1 / RAIN_DRYING_SECONDS;
+  weatherMemory.rainWetness += THREE.MathUtils.clamp(now.rain - weatherMemory.rainWetness, -wettingRate * deltaTime, wettingRate * deltaTime);
+  seaUniforms.uRainWetness.value = Math.min(1, weatherMemory.rainWetness * 1.3);
+  seaUniforms.uRain.value = now.rain;
+  seaUniforms.uWind.value.set(now.windX, now.windZ, now.wind);
+  if (now.lightning > 0.05) {
+    weatherMemory.nextStrikeIn -= deltaTime * now.lightning;
+    if (weatherMemory.nextStrikeIn <= 0) {
+      weatherMemory.nextStrikeIn = LIGHTNING_MINIMUM_GAP + Math.random() * LIGHTNING_EXTRA_GAP;
+      lightningStrike();
+    }
+  }
+  weatherMemory.floodCheckIn -= deltaTime;
+  if (weatherMemory.floodCheckIn <= 0) {
+    weatherMemory.floodCheckIn = FLOOD_CHECK_SECONDS;
+    floodStations(tideState.seaLevel);
+  }
+}
+
+function tallestNear(x, z) {
+  let best = { x, z, height: 0, station: null };
+  const consider = (candidate) => { if (Math.hypot(candidate.x - x, candidate.z - z) < LIGHTNING_TARGET_SEARCH && candidate.height > best.height) best = candidate; };
+  for (const boulder of world.boulders) consider({ x: boulder.x, z: boulder.z, height: boulder.radius * boulder.squash, station: null });
+  for (const log of world.logs) consider({ x: log.x, z: log.z, height: log.radius * 1.2 + (log.rise || 0) * 0.5, station: null });
+  for (const station of home.state.stations) consider({ x: station.x, z: station.z, height: 1.4, station });
+  return best;
+}
+
+function lightningStrike() {
+  const hitsCrab = player.alive && !isMolting() && !isSheltered() && Math.random() < LIGHTNING_CRAB_CHANCE;
+  let target;
+  if (hitsCrab) target = { x: player.x, z: player.z, height: 0, station: null };
+  else {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = 18 + Math.random() * 70;
+    target = tallestNear(player.x + Math.cos(angle) * distance, player.z + Math.sin(angle) * distance);
+  }
+  const groundY = world.heightAt(target.x, target.z) + target.height;
+  lightning.strike(new THREE.Vector3(target.x, groundY, target.z), camera);
+  const distance = Math.hypot(target.x - player.x, target.z - player.z);
+  if (audioUnlocked) audio.play(distance < 25 ? 'thunderNear' : 'thunderFar', { at: audio.now() + distance / THUNDER_UNITS_PER_SECOND, volume: 1 });
+  if (hitsCrab || (player.alive && distance < LIGHTNING_REACH)) {
+    const damage = Math.ceil(progression.maxHealth() * LIGHTNING_CRAB_DAMAGE_SHARE);
+    progression.state.health -= damage;
+    floatAt(player.x, player.y + 2.4, player.z, `−${damage} ⚡`, 'taken');
+    hud.flashHurt();
+    hermit.playHurt(1.6, 1);
+    hud.log('combat', `⚡ Lightning struck you for ${damage} · ${healthText()}`);
+    if (progression.state.health <= 0) die();
+  }
+  if (target.station && !target.station.damaged) damageStation(target.station, `⚡ Lightning struck your ${STATION_KINDS[target.station.kind].label.toLowerCase()}`);
+}
+
+function floodStations(seaLevel) {
+  for (const station of home.state.stations) {
+    if (station.damaged || world.heightAt(station.x, station.z) > seaLevel - 0.05) continue;
+    damageStation(station, `🌊 The storm surge flooded your ${STATION_KINDS[station.kind].label.toLowerCase()}`);
+  }
+}
+
+function damageStation(station, message) {
+  home.setDamaged(station, true);
+  save.home = home.serialize();
+  hud.log('combat', `${message} — tap it to repair`);
+}
+
+const repairCostOf = (station) => Object.fromEntries(Object.entries(STATION_KINDS[station.kind].cost).map(([type, amount]) => [type, Math.ceil(amount / 2)]));
+
+function repairStation(station) {
+  const cost = repairCostOf(station);
+  const label = STATION_KINDS[station.kind].label;
+  if (!canAfford(cost, save.inventory)) {
+    hud.log('notice', `${label} is damaged — repairing needs ${Object.entries(cost).map(([type, amount]) => `${amount} ${RESOURCE_TYPES[type].label.toLowerCase()}`).join(', ')}`);
+    return false;
+  }
+  for (const [type, amount] of Object.entries(cost)) save.inventory[type] -= amount;
+  home.setDamaged(station, false);
+  save.home = home.serialize();
+  soundAt('craft');
+  hud.log('build', `${label} repaired`);
+  refreshHud(null);
+  persist();
+  return true;
 }
 
 function updateTide(deltaTime) {
@@ -1339,6 +1481,10 @@ function walkToStation(station) {
 }
 
 function openStation(station) {
+  if (station.damaged) {
+    repairStation(station);
+    return;
+  }
   stopWalking();
   const spot = home.stationSpot(station);
   turnToward(Math.atan2(spot.x - player.x, spot.z - player.z), 1);
@@ -1643,7 +1789,8 @@ function updateAudio(deltaTime) {
   const heightAboveSea = player.y - tideState.seaLevel;
   audio.setAmbience({
     waveIntensity: Math.max(0.15, 1 - THREE.MathUtils.smoothstep(heightAboveSea, 0.5, 9)),
-    wind: THREE.MathUtils.smoothstep(-player.z, 65, 95),
+    wind: Math.max(THREE.MathUtils.smoothstep(-player.z, 65, 95), weather.state.wind * weather.state.wind),
+    rain: weather.state.rain,
     underwater: player.waterDepth > HEAD_UNDERWATER_DEPTH,
   });
   const fighting = enemies.list.some((enemy) => enemy.state === 'chase' || enemy.state === 'landing');
@@ -2055,7 +2202,7 @@ function updatePlayer(deltaTime) {
   }
   const waterDepth = world.waterLevelAt(player.x, player.z, tideState.seaLevel) - player.y;
   const inkSlow = simulationTime < (player.inkedUntil || 0) ? player.inkSpeedFactor : 1;
-  const topSpeed = (waterDepth > 0.7 ? WADE_SPEED : WALK_SPEED) * playerStats().speedFactor * inkSlow * (isRested() ? RESTED_SPEED_FACTOR : 1);
+  const topSpeed = (waterDepth > 0.7 ? WADE_SPEED : WALK_SPEED) * playerStats().speedFactor * inkSlow * (isRested() ? RESTED_SPEED_FACTOR : 1) * headwindFactor();
   let targetSpeed = 0;
   const steering = keyboardDirection();
   const combatTarget = player.combatTarget && enemies.alive(player.combatTarget) ? player.combatTarget : null;
@@ -2187,6 +2334,7 @@ function updatePlayer(deltaTime) {
 }
 
 function updateBodyWetness(deltaTime) {
+  if (weather.state.rain > 0.2 && !isSheltered()) player.wetness = Math.max(player.wetness, weather.state.rain);
   if (player.waterDepth > BODY_WET_MINIMUM_DEPTH) {
     player.wetness = 1;
     player.wetHeight = Math.max(player.wetHeight, Math.min(player.waterDepth, BODY_WET_MAXIMUM_HEIGHT_PER_SIZE * player.size));
@@ -2243,6 +2391,7 @@ function simulate(deltaTime) {
   save.worldTime += deltaTime;
   seaUniforms.uTime.value = simulationTime;
   updateTide(deltaTime);
+  updateWeather(deltaTime);
   updatePlayer(deltaTime);
   fog.follow(player.x, player.z);
   enemies.update(deltaTime, simulationTime, player);
@@ -2397,8 +2546,9 @@ addEventListener('resize', resize);
 resize();
 
 function applyDaylight() {
-  const light = daylight.update(save.worldTime);
+  const light = daylight.update(save.worldTime, weather.state, lightning.state.flash);
   scene.fog.color.copy(lighting.hazeColor);
+  scene.fog.density = lighting.hazeDensity * (1 + weather.state.fog * 7 + weather.state.rain * 2);
   scene.environmentIntensity = light.environmentIntensity;
   sun.color.copy(lighting.sunColor);
   sun.position.copy(sun.target.position).addScaledVector(lighting.sunDirection, 200);
@@ -2414,6 +2564,7 @@ function renderScene() {
   if (Object.values(player.consumableReadyAt || {}).some((readyAt) => readyAt > simulationTime - 0.1)) hud.setQuickSlots(quickSlotViews());
   helpers.render(simulationTime, camera);
   rack.render(simulationTime, camera, true);
+  rain.update(simulationTime, weather.state.rain, cameraFocus, { x: weather.state.windX, z: weather.state.windZ, strength: weather.state.wind });
   campProps.update(simulationTime);
   holdProps.update(simulationTime);
   const buffs = [isMolting() ? `Molting · ${Math.ceil(player.moltTimer)} s` : null, isSoft() ? `Soft skin · 🛡 −50% · ${Math.ceil(player.softUntil - simulationTime)} s` : null, isWellFed() ? `Well fed · ${Math.ceil(player.wellFedUntil - simulationTime)} s` : null, simulationTime < (player.inkedUntil || 0) ? `Inked · ${Math.ceil(player.inkedUntil - simulationTime)} s` : null, isRested() ? `Rested · ${Math.ceil((player.restedUntil - simulationTime) / 60)} min` : null].filter(Boolean);
@@ -2437,7 +2588,7 @@ function renderScene() {
   pipeline.setFogEnabled(true);
   if (rendersFrames) pipeline.render(scene, camera, { focusDistance: camera.position.distanceTo(playerFocusPoint.set(player.x, player.y + 0.6, player.z)), time: simulationTime });
   hud.setTide(tideLabel(), (seaLevelAt(save.worldTime) - TIDE_MIDDLE) / TIDE_AMPLITUDE / 2 + 0.5);
-  hud.setClock(clockText(save.worldTime), daylight.state.isNight);
+  hud.setClock(clockText(save.worldTime), daylight.state.isNight && WEATHER_KINDS[weather.state.kind].cloud < 0.5 ? '🌙' : WEATHER_KINDS[weather.state.kind].icon);
 }
 
 const raycaster = new THREE.Raycaster();
@@ -2627,6 +2778,13 @@ hud.onQuickSlot((index) => {
 hud.onBuild(() => {
   if (!anyPanelOpen() && isHome()) buildPanel.open();
 });
+hud.onWeatherTest(() => {
+  const next = FORCEABLE_WEATHER[(FORCEABLE_WEATHER.indexOf(weather.forced()) + 1) % FORCEABLE_WEATHER.length];
+  weather.force(next);
+  hud.setWeatherTestLabel(next === 'auto' ? 'auto' : WEATHER_KINDS[next].label.toLowerCase());
+});
+if (searchParameters.has('weather')) weather.force(searchParameters.get('weather'));
+
 hud.onMolt(() => {
   if (!isHome() || anyPanelOpen() || isMolting()) return;
   const pit = home.stationOf('moltPit');
@@ -2902,7 +3060,7 @@ function placePlayerNear(x, z) {
 window.__debug = {
   props, life, hud, setShowPerformance, openStation, addBoardOrder, moveBoardOrder, removeBoardOrder, boardView, giveSatchel, boardOrders, processPanel, boardPanel, simulate, simulationTime: () => simulationTime, player, world, resources, navigation, save, tideState, camera, renderer, scene, pipeline, performanceMonitor, quality, qualityName,
   tracks, ripples, hermit, gear, hitPlayer, strike, workshop, workbenchPanel, salvageItem, startMovingStructure, dismantleStructure, moveStructureTo, isRecipeDiscovered, placement, cancelPlacement, previewPlacement, placementProblemAt, backpack, openBackpack, buildWorkshop, craftItem, wearItem, unequipItem, walkToWorkshop, setDestination, setPaused, handleTap, renderScene, updateCamera, seaLevelAt,
-  audio, isAudioUnlocked: () => audioUnlocked, progression, statusPanel, difficultyOf, experienceForKill, enemies, remains, engage, die, recoverRemains, playerStats, randomSource, upgradeTools, refineItem, modifyItem, startMolt, finishMolt, isMolting, isSoft, moltPanel, rack, rackPanel, eatKelp, useConsumable, craftSupply, assignQuickSlot, quickSlots, isWellFed, walkToRack, helpers, helpersPanel, equipHelper, openMap, startSleeping, wakeUp, isRested, mapView, fog, chooseStation, rescueHelperAt, walkToStranded, home, isHome, storage, storagePanel, buildPanel, getCameraDistance: () => cameraDistance, buildStation, buildAtDefaultSpot, stationBuildProblem, colonyStage, walkToStation, wakeSpot, persist, startOver,
+  audio, isAudioUnlocked: () => audioUnlocked, progression, statusPanel, difficultyOf, experienceForKill, enemies, remains, engage, die, recoverRemains, playerStats, randomSource, upgradeTools, refineItem, modifyItem, startMolt, finishMolt, isMolting, isSoft, moltPanel, rack, rackPanel, eatKelp, useConsumable, craftSupply, assignQuickSlot, quickSlots, isWellFed, walkToRack, helpers, helpersPanel, equipHelper, openMap, startSleeping, wakeUp, isRested, mapView, fog, chooseStation, rescueHelperAt, walkToStranded, home, isHome, weather, lightningStrike, floodStations, repairStation, isSheltered, storage, storagePanel, buildPanel, getCameraDistance: () => cameraDistance, buildStation, buildAtDefaultSpot, stationBuildProblem, colonyStage, walkToStation, wakeSpot, persist, startOver,
   refreshHud,
   goHome: () => placePlayerNear(YARD.x - 1, YARD.z + 5),
   leaveHome: () => placePlayerNear(YARD.x - 30, YARD.z),

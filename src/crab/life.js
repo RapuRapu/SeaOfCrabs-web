@@ -39,6 +39,7 @@ uniform sampler2D uRetained;
 uniform vec2 uWorldMin;
 uniform vec2 uWorldExtent;
 uniform vec3 uCrabPosition;
+uniform vec3 uWind;
 `;
 
 const CRAB_PUSH_GLSL = /* glsl */ `
@@ -61,6 +62,8 @@ const bladeMotion = (floats) => ({
     float swayPhase = uTime * ${floats ? '1.15' : '1.9'} + aBlade.w + aRoot.x * 0.11 + aRoot.z * 0.07;
     vec2 sway = vec2(sin(swayPhase), cos(swayPhase * 0.83 + 1.3)) * (bladeAlong * bladeAlong) * bladeLength * ${floats ? '0.34' : '0.1'};
     vec2 lean = vec2(cos(aBlade.w * 3.7), sin(aBlade.w * 3.7)) * (bladeAlong * bladeAlong) * bladeLength * ${floats ? '0.12' : '0.34'};
+    ${floats ? '' : `sway *= 1.0 + uWind.z * 2.5;
+    lean += uWind.xy * uWind.z * (0.55 + 0.25 * sin(uTime * 2.3 + aRoot.x * 0.2)) * (bladeAlong * bladeAlong) * bladeLength;`}
     transformed = aRoot + vec3(cos(aBlade.z) * bladeSide + sway.x + lean.x, bladeAlong * bladeLength * ${floats ? '1.0' : '0.92'}, sin(aBlade.z) * bladeSide + sway.y + lean.y);
     ${floats ? `
     float bladeCentreness = 1.0 - 4.0 * position.x * position.x;

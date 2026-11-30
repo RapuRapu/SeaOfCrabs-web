@@ -130,6 +130,9 @@ export function createHud(activeQualityName) {
   });
   document.addEventListener('fullscreenchange', refreshFullscreenButton);
   document.addEventListener('webkitfullscreenchange', refreshFullscreenButton);
+  const weatherTestButton = element('button', 'weather-test', pauseCard, 'Test weather: auto');
+  let weatherTestListener = () => {};
+  weatherTestButton.addEventListener('click', () => weatherTestListener());
   const resetButton = element('button', 'reset', pauseCard, 'Start over');
   element('div', 'pause-note', pauseCard, 'The game saves on its own.');
   element('div', 'pause-note build-info', pauseCard, typeof __BUILD_INFO__ === 'string' ? __BUILD_INFO__ : 'Development build');
@@ -183,6 +186,8 @@ export function createHud(activeQualityName) {
     fadePanelsOver,
     onPause: (listener) => { pauseListener = listener; },
     onReset: (listener) => { resetListener = listener; },
+    onWeatherTest: (listener) => { weatherTestListener = listener; },
+    setWeatherTestLabel: (label) => { weatherTestButton.textContent = `Test weather: ${label}`; },
     onQuality: (listener) => { qualityListener = listener; },
     onVolume: (listener) => { volumeListener = listener; },
     onQuickSlot: (listener) => { quickSlotListener = listener; },
@@ -257,8 +262,8 @@ export function createHud(activeQualityName) {
       buffChip.classList.toggle('hidden', !text);
       if (text && buffChip.textContent !== text) buffChip.textContent = text;
     },
-    setClock(time, isNight) {
-      const text = `${isNight ? '🌙' : '☀️'} ${time}`;
+    setClock(time, icon) {
+      const text = `${icon} ${time}`;
       if (clock.textContent !== text) clock.textContent = text;
     },
     setTide(label, fraction) {
