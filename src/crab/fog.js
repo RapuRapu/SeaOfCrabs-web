@@ -10,6 +10,7 @@ uniform sampler2D tFog;
 uniform vec2 uFogMin;
 uniform vec2 uFogExtent;
 uniform vec2 uFogTexel;
+uniform vec3 uMistLight;
 float fogHash(vec2 point) {
   return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -38,7 +39,7 @@ vec3 applyFog(vec3 color, vec2 worldXZ, float time) {
   float shaped = revealed + (clumps - 0.5) * 0.75 + (swirl - 0.5) * 0.15;
   float mist = 1.0 - smoothstep(0.55, 1.0, shaped);
   float darkness = 1.0 - smoothstep(0.15, 0.7, shaped);
-  vec3 mistColor = vec3(0.36, 0.4, 0.45) * (0.8 + 0.3 * swirl);
+  vec3 mistColor = vec3(0.36, 0.4, 0.45) * uMistLight * (0.8 + 0.3 * swirl);
   color = mix(color, mistColor, mist * 0.6);
   return mix(color, vec3(0.0), darkness);
 }
@@ -161,7 +162,7 @@ export function createFog({ bounds, saved }) {
 
   return {
     texture,
-    uniforms: { tFog: { value: texture }, uFogMin: { value: new THREE.Vector2(bounds.minX, bounds.minZ) }, uFogExtent: { value: new THREE.Vector2(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) }, uFogTexel: { value: new THREE.Vector2(1 / columns, 1 / rows) } },
+    uniforms: { tFog: { value: texture }, uFogMin: { value: new THREE.Vector2(bounds.minX, bounds.minZ) }, uFogExtent: { value: new THREE.Vector2(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) }, uFogTexel: { value: new THREE.Vector2(1 / columns, 1 / rows) }, uMistLight: { value: new THREE.Color(1, 1, 1) } },
     reveal,
     revealWhere,
     follow,

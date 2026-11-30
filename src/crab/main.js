@@ -3,6 +3,7 @@ import { attackOf, defenseOf, levelOf, labelOf, canLoot, takeFrom, giveUpLoot, l
 import { createPerformanceMonitor } from '../performance.js';
 import { QUALITY_LEVELS, chosenQualityName, storeQualityName } from './quality.js';
 import { seaUniforms, SEA_COMMON_GLSL, lighting, cutawayUniforms } from './seaside.js';
+import { createDaylight, clockText, dayStartTime, DAY_SECONDS } from './daylight.js';
 import { createNoiseTexture, createWaveGradientTexture } from './textures.js';
 import { createWorld, TIDE_MIDDLE, TIDE_AMPLITUDE, TIDE_PERIOD_SECONDS, HOME_BEACH_ENEMIES, REEF_ENEMIES, CAMP_ENEMIES, CAMP, isInCamp, HOLD_ENEMIES, HOLD, isInHold, PLAY_BOUNDS, relocateLegacyPoint } from './world.js';
 import { createPipeline } from './pipeline.js';
@@ -381,6 +382,7 @@ function buildSkyEnvironment() {
 }
 scene.environment = buildSkyEnvironment();
 scene.environmentIntensity = 0.55;
+const daylight = createDaylight(lighting, seaUniforms.uLightLevel.value);
 
 const sun = new THREE.DirectionalLight(lighting.sunColor, 4.2);
 sun.castShadow = true;
@@ -400,6 +402,7 @@ const life = createLife(scene, world, quality);
 
 const pipeline = createPipeline(renderer, quality);
 const fog = createFog({ bounds: PLAY_BOUNDS, saved: save.fog });
+fog.uniforms.uMistLight.value = seaUniforms.uLightLevel.value;
 pipeline.attachFog(fog.uniforms);
 const water = createWater(createWaveGradientTexture(), pipeline.overlayUniforms, quality.rippleCapacity);
 pipeline.overlayScene.add(water.mesh);
@@ -2393,6 +2396,14 @@ hud.onPerformanceToggle(setShowPerformance);
 addEventListener('resize', resize);
 resize();
 
+function applyDaylight() {
+  const light = daylight.update(save.worldTime);
+  scene.fog.color.copy(lighting.hazeColor);
+  scene.environmentIntensity = light.environmentIntensity;
+  sun.color.copy(lighting.sunColor);
+  sun.position.copy(sun.target.position).addScaledVector(lighting.sunDirection, 200);
+}
+
 function renderScene() {
   renderer.info.reset();
   renderer.getDrawingBufferSize(drawingBufferSize);
@@ -2422,9 +2433,11 @@ function renderScene() {
   playerRing.material.opacity = Math.max(farZoomShare * 0.75, dangerShare);
   playerRing.visible = false;
   fog.upload();
+  applyDaylight();
   pipeline.setFogEnabled(true);
   if (rendersFrames) pipeline.render(scene, camera, { focusDistance: camera.position.distanceTo(playerFocusPoint.set(player.x, player.y + 0.6, player.z)), time: simulationTime });
   hud.setTide(tideLabel(), (seaLevelAt(save.worldTime) - TIDE_MIDDLE) / TIDE_AMPLITUDE / 2 + 0.5);
+  hud.setClock(clockText(save.worldTime), daylight.state.isNight);
 }
 
 const raycaster = new THREE.Raycaster();
@@ -2696,6 +2709,7 @@ if (isScreenshotMode) {
   Object.assign(player, { x: spot.x, z: spot.z, heading: pose.walkFrom ? STARTING_HEADING : pose.heading ?? STARTING_HEADING });
   cameraDistance = pose.distance;
   save.worldTime = TIDE_PERIOD_SECONDS * (searchParameters.has('tide') ? Number(searchParameters.get('tide')) : pose.tideShare);
+  if (searchParameters.has('time')) save.worldTime = dayStartTime(Number(searchParameters.get('time'))) + Number(searchParameters.get('moonDays') || 0) * DAY_SECONDS;
   if (pose.workshop) {
     Object.assign(save.inventory, FIRST_GOAL);
     buildWorkshop();

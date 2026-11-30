@@ -181,6 +181,7 @@ export function createPipeline(renderer, quality) {
     uFogMin: { value: new THREE.Vector2(-1, -1) },
     uFogExtent: { value: new THREE.Vector2(2, 2) },
     uFogTexel: { value: new THREE.Vector2(1, 1) },
+    uMistLight: { value: new THREE.Color(1, 1, 1) },
   });
 
   const drawingSize = new THREE.Vector2();

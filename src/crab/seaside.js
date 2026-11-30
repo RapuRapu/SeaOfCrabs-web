@@ -24,6 +24,7 @@ export const seaUniforms = {
   uHorizonColor: { value: lighting.horizonColor },
   uZenithColor: { value: lighting.zenithColor },
   uCrabPosition: { value: new THREE.Vector3(0, -1000, 0) },
+  uLightLevel: { value: new THREE.Color(1, 1, 1) },
 };
 
 export const SEA_LEVELS_GLSL = /* glsl */ `
@@ -39,6 +40,7 @@ uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uZenithColor;
+uniform vec3 uLightLevel;
 
 vec2 retainedUv(vec2 xz) {
   return (xz - uWorldMin) / uWorldExtent;
@@ -155,9 +157,9 @@ if (seaDepth > 0.0) {
   float causticReach = smoothstep(0.05, 0.9, seaDepth) * exp(-seaDepth * 0.16);
   float causticFacing = clamp(dot(seaWorldNormal, uSunDirection) * 1.4 + 0.15, 0.0, 1.0);
   outgoingLight *= exp(-vec3(0.05, 0.014, 0.01) * seaDepth);
-  outgoingLight += diffuseColor.rgb * vec3(0.05, 0.2, 0.22) * smoothstep(0.0, 1.2, seaDepth);
+  outgoingLight += diffuseColor.rgb * vec3(0.05, 0.2, 0.22) * uLightLevel * smoothstep(0.0, 1.2, seaDepth);
   float causticVariation = 0.45 + 1.1 * texture2D(uNoise, causticPoint * 0.023 + uTime * 0.006).r;
-  outgoingLight += diffuseColor.rgb * mix(uSunColor, vec3(1.0), 0.55) * caustic * (CAUSTIC_STRENGTH * causticReach * causticFacing * causticVariation);
+  outgoingLight += diffuseColor.rgb * mix(uSunColor, uLightLevel, 0.55) * caustic * (CAUSTIC_STRENGTH * causticReach * causticFacing * causticVariation);
 }
 #ifdef SEA_SAND
 {
@@ -172,7 +174,7 @@ if (seaDepth > 0.0) {
 {
   float wetAboveWater = seaWet * (1.0 - step(0.0, seaDepth));
   float wetRim = pow(1.0 - max(dot(normal, normalize(-vViewPosition)), 0.0), 5.0);
-  outgoingLight += vec3(0.62, 0.72, 0.82) * wetRim * min(wetAboveWater, 1.0) * 0.05;
+  outgoingLight += vec3(0.62, 0.72, 0.82) * uLightLevel * wetRim * min(wetAboveWater, 1.0) * 0.05;
   vec3 wetSunView = normalize((viewMatrix * vec4(uSunDirection, 0.0)).xyz);
   float wetGlint = pow(max(dot(reflect(-wetSunView, normal), normalize(-vViewPosition)), 0.0), 36.0);
   outgoingLight += uSunColor * wetGlint * min(wetAboveWater, 1.0) * 3.5;

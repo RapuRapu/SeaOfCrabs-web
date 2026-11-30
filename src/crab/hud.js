@@ -77,6 +77,7 @@ export function createHud(activeQualityName) {
   const floatLayer = element('div', 'float-layer', root);
 
   const topRight = element('div', 'top-right', root);
+  const clock = element('div', 'chip clock', topRight);
   const tide = element('div', 'chip tide', topRight);
   const tideLabel = element('span', '', tide, '🌊');
   const tideFill = element('div', 'tide-fill', element('div', 'tide-gauge', tide));
@@ -255,6 +256,10 @@ export function createHud(activeQualityName) {
     setBuff(text) {
       buffChip.classList.toggle('hidden', !text);
       if (text && buffChip.textContent !== text) buffChip.textContent = text;
+    },
+    setClock(time, isNight) {
+      const text = `${isNight ? '🌙' : '☀️'} ${time}`;
+      if (clock.textContent !== text) clock.textContent = text;
     },
     setTide(label, fraction) {
       tideLabel.textContent = /tide/i.test(label) ? label : `Tide ${label.toLowerCase()}`;

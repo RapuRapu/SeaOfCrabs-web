@@ -101,7 +101,7 @@ void main() {
   float nearWader = uWader.w * (1.0 - smoothstep(uWader.z, uWader.z * 2.2, distance(vWorld.xz, uWader.xy)));
   float turbidity = 1.0 - exp(-pathLength * (mix(0.05, 0.022, inPool) + 0.18 * nearWader));
   float openWaterDepth = smoothstep(5.0, 20.0, pathLength) * (1.0 - inPool);
-  vec3 underwater = transmitted + mix(uScatterColor, DEEP_SCATTER_COLOR, openWaterDepth) * turbidity;
+  vec3 underwater = transmitted + mix(uScatterColor, DEEP_SCATTER_COLOR, openWaterDepth) * uLightLevel * turbidity;
 
   vec4 sparkleA = texture2D(uWaveGradient, point * 0.071 + vec2(uTime * 0.021, -uTime * 0.014));
   vec4 sparkleB = texture2D(uWaveGradient, point * 0.113 + vec2(-uTime * 0.017, uTime * 0.023) + 0.27);
@@ -114,13 +114,13 @@ void main() {
   float facing = max(dot(-viewDirection, normal), 0.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
   float towardSun = max(dot(reflected, uSunDirection), 0.0);
-  vec3 glitter = mix(uSunColor, vec3(1.0), 0.3) * min(pow(towardSun, 900.0) * 4.5 + pow(towardSun, 120.0) * 0.035, 0.8) * mix(0.3, 1.0, calmNearShore);
+  vec3 glitter = mix(uSunColor, uLightLevel, 0.3) * min(pow(towardSun, 900.0) * 4.5 + pow(towardSun, 120.0) * 0.035, 0.8) * mix(0.3, 1.0, calmNearShore);
   vec3 color = mix(underwater, skyColor(reflected), fresnel) + glitter;
-  color = mix(color, color * 1.12 + vec3(0.05), min(1.0, ripple.z) * 0.7);
+  color = mix(color, color * 1.12 + 0.05 * uLightLevel, min(1.0, ripple.z) * 0.7);
 
   float waderLace = smoothstep(0.3, 0.6, texture2D(uNoise, point * 1.7 + vec2(uTime * 0.05, -uTime * 0.03)).g);
   float bodyContact = 1.0 - smoothstep(0.03, 0.15 + 0.08 * waderLace, directDepth);
-  color = mix(color, vec3(1.0, 0.99, 0.95), bodyContact * nearWader * mix(0.45, 0.85, waderLace));
+  color = mix(color, vec3(1.0, 0.99, 0.95) * uLightLevel, bodyContact * nearWader * mix(0.45, 0.85, waderLace));
 
   float lapping = 0.5 + 0.5 * sin(uTime * 1.3 + point.x * 0.21 + point.y * 0.13);
   float foamLace = texture2D(uNoise, point * 0.055 + vec2(uTime * 0.012, -uTime * 0.008)).r * 0.65 + texture2D(uNoise, point * 0.16 - vec2(uTime * 0.01, uTime * 0.006)).g * 0.55;
@@ -128,7 +128,7 @@ void main() {
   float foamBand = 1.0 - smoothstep(0.0, foamReach, directDepth);
   float sandFloor = 1.0 - texture2D(tScene, uv).a;
   float foam = foamBand * foamBand * smoothstep(0.5, 0.72, foamLace + 0.24 * foamBand) * (1.0 - inPool) * sandFloor * sandFloor;
-  color = mix(color, vec3(1.02, 1.0, 0.96), min(1.0, foam) * 0.65);
+  color = mix(color, vec3(1.02, 1.0, 0.96) * uLightLevel, min(1.0, foam) * 0.65);
 
   float channelFlow = texture2D(uRetained, retainedUv(point)).a;
   if (channelFlow > 0.01) {
@@ -137,7 +137,7 @@ void main() {
     float streakB = texture2D(uNoise, vec2(point.x * 0.17 + 0.3, point.y * 0.05 + drift * 0.08)).g;
     float streaks = smoothstep(0.62, 0.95, streakA * 0.6 + streakB * 0.55);
     float flowStrength = channelFlow * smoothstep(0.15, 0.6, abs(uTideFlow)) * smoothstep(0.4, 1.6, directDepth);
-    color = mix(color, vec3(0.9, 0.96, 0.97), streaks * flowStrength * 0.14);
+    color = mix(color, vec3(0.9, 0.96, 0.97) * uLightLevel, streaks * flowStrength * 0.14);
     color *= 1.0 - 0.16 * channelFlow * smoothstep(1.5, 4.5, directDepth);
   }
 
