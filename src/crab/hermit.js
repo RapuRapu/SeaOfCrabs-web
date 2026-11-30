@@ -8,6 +8,7 @@ const CARAPACE = linearColor(0.86, 0.3, 0.14);
 const CARAPACE_DARK = linearColor(0.6, 0.16, 0.1);
 const CLAW_TIP = linearColor(0.98, 0.86, 0.72);
 const EYE = linearColor(0.03, 0.03, 0.04);
+const BURIED_DEPTH = 0.24;
 
 const SHELL_RINGS = 96;
 const SHELL_SIDES = 20;
@@ -521,13 +522,13 @@ export function createHermit(scene, quality, shellLook, { crabModel = 'player', 
     return { big: { reach: 0.1, open: 0.2, spread: 0 }, small: { reach: 0.95 * reachDown - 0.45 * lifted, open: pinch, spread: -0.3 }, lunge: 0.08 * reachDown, pitch: 0.2 * reachDown, lifted };
   }
 
-  function update(deltaTime, { x, y, z, heading, speed, working, gatherType = null, gatherProgress = 0, groundNormal, withdrawn = false }) {
+  function update(deltaTime, { x, y, z, heading, speed, working, gatherType = null, gatherProgress = 0, groundNormal, withdrawn = false, buried = 0 }) {
     if (shownGrowth !== null && shownGrowth !== targetGrowth) {
       shownGrowth += (targetGrowth - shownGrowth) * Math.min(1, deltaTime * GROWTH_SETTLE_RATE);
       if (Math.abs(targetGrowth - shownGrowth) < 1e-3) shownGrowth = targetGrowth;
       root.scale.setScalar(scale * shownGrowth);
     }
-    root.position.set(x, y, z);
+    root.position.set(x, y - buried * BURIED_DEPTH * root.scale.y, z);
     root.rotation.y = heading;
     pose.idleTime += deltaTime;
     pose.stride += speed * deltaTime * 2.6;

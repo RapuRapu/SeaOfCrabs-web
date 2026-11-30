@@ -27,8 +27,10 @@ const PREFERRED_SPOTS = {
   ropeWalk: [{ x: 7, z: 3.5 }],
   grinder: [{ x: -7.5, z: 4 }],
   dryingRack: [{ x: 1, z: 7.5 }],
+  moltPit: [{ x: -4.5, z: 5.5 }],
 };
 
+const WALKABLE_KINDS = new Set(['moltPit']);
 const hasBox = (kind) => kind === 'helperNest' || kind === 'pantry';
 
 export function createHome(scene, world, quality, saved) {
@@ -73,6 +75,7 @@ export function createHome(scene, world, quality, saved) {
   const isInYard = (x, z, margin = 0) => Math.hypot(x - YARD.x, z - YARD.z) <= YARD.radius - margin;
 
   function blockStation(station) {
+    if (WALKABLE_KINDS.has(station.kind)) return;
     blockedCells.set(station, world.blockCircle(station.x, station.z, STATION_BLOCK_RADIUS));
   }
 
@@ -88,9 +91,9 @@ export function createHome(scene, world, quality, saved) {
       meshes.set(station, workshopModel.group);
     } else {
       const mesh = new THREE.Mesh(geometries[station.kind] || geometries.storage, material);
-      mesh.castShadow = true;
+      mesh.castShadow = !WALKABLE_KINDS.has(station.kind);
       mesh.receiveShadow = true;
-      mesh.position.set(station.x, floorY - 0.05, station.z);
+      mesh.position.set(station.x, floorY - (WALKABLE_KINDS.has(station.kind) ? 0.02 : 0.05), station.z);
       mesh.rotation.y = station.heading ?? DEFAULT_HEADING;
       scene.add(mesh);
       meshes.set(station, mesh);

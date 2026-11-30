@@ -259,6 +259,8 @@ const POSES = {
   146: { x: 196, z: -100, distance: 34, tideShare: 0.75, heading: 1.2, revealAround: 120 },
   148: { x: 22, z: -27, distance: 36, tideShare: 0.56, heading: 0.9, stations: ['workshop', 'storage', 'helperNest', 'crabBed', 'burrowHeart', 'pantry', 'ropeWalk', 'grinder'], rack: { slots: [0.4, null, null], ready: 0 } },
   149: { x: 17, z: -26, distance: 18, tideShare: 0.56, heading: 2.2, stations: ['workshop', 'storage', 'helperNest', 'crabBed'] },
+  151: { x: 15.5, z: -24.5, distance: 9, tideShare: 0.56, heading: 2.6, stations: ['crabBed'], buriedMolt: true },
+  152: { x: 19.5, z: -22.5, distance: 14, tideShare: 0.56, heading: 2.6, stations: ['crabBed', 'moltPit'] },
   150: { x: 22, z: -27, distance: 30, tideShare: 0.56, heading: 0.9, stations: ['workshop'], placingStation: 'storage' },
   147: { x: 186, z: -48, distance: 40, tideShare: 0.5, heading: 2.4, revealAround: 120 },
   130: { x: 10, z: 80, distance: 9, tideShare: 0.75, heading: 0.4, level: 8, revealAround: 60, enemy: { kind: 'octopus', offsetX: 2.2, offsetZ: 2.2, loot: { shell: 'turban' } } },
@@ -979,7 +981,7 @@ const cameraFocus = new THREE.Vector3();
 const playerFocusPoint = new THREE.Vector3();
 let cameraDistance = save.cameraDistances?.surface ?? SURFACE_CAMERA_DISTANCE;
 
-const player = { restedUntil: save.restedSeconds || 0, sleeping: null, wellFedUntil: save.wellFedSeconds || 0, softUntil: save.softSeconds || 0, moltTimer: save.moltSeconds || 0, moltKind: save.moltKind || null, x: save.x, z: save.z, y: 0, heading: save.heading, speed: 0, path: [], pathIndex: 0, gatherTarget: null, gatherProgress: 0, headingToWorkshop: false, groundNormal: new THREE.Vector3(0, 1, 0), size: 1, waterDepth: 0, wetness: save.wetness, wetHeight: save.wetHeight, alive: true, dyingTimer: 0, heldNode: null, combatTarget: null, attackTimer: 0, combatRepathTimer: 0, hitCount: 0, lastCombatTime: -100 };
+const player = { burial: save.moltSeconds ? 1 : 0, restedUntil: save.restedSeconds || 0, sleeping: null, wellFedUntil: save.wellFedSeconds || 0, softUntil: save.softSeconds || 0, moltTimer: save.moltSeconds || 0, moltKind: save.moltKind || null, x: save.x, z: save.z, y: 0, heading: save.heading, speed: 0, path: [], pathIndex: 0, gatherTarget: null, gatherProgress: 0, headingToWorkshop: false, groundNormal: new THREE.Vector3(0, 1, 0), size: 1, waterDepth: 0, wetness: save.wetness, wetHeight: save.wetHeight, alive: true, dyingTimer: 0, heldNode: null, combatTarget: null, attackTimer: 0, combatRepathTimer: 0, hitCount: 0, lastCombatTime: -100 };
 const startPoint = navigation.nearestWalkable(player.x, player.z, 40) || HOME_SPOT;
 player.x = startPoint.x;
 player.z = startPoint.z;
@@ -1342,6 +1344,10 @@ function openStation(station) {
   else if (station.kind === 'helperNest' || station.kind === 'pantry') storagePanel.open(station.box, { station, title: stationName(station) });
   else if (isProcessStation(station)) processPanel.open(station);
   else if (station.kind === 'burrowHeart') boardPanel.open();
+  else if (station.kind === 'moltPit') {
+    if (progression.moltsAvailable() && !isMolting()) moltPanel.open();
+    else hud.log('notice', isMolting() ? 'Already molting' : 'No molt ready — level up to grow a new skin');
+  }
   else storagePanel.open(storage, { station, title: 'Storage' });
 }
 
@@ -1396,6 +1402,9 @@ function modifyItem(id, modification) {
   return found;
 }
 
+const BURY_SECONDS = 1.6;
+const smoothBurial = () => THREE.MathUtils.smoothstep(player.burial || 0, 0, 1);
+
 function isMolting() {
   return (player.moltTimer || 0) > 0;
 }
@@ -1405,14 +1414,17 @@ function isSoft() {
 }
 
 function startMolt(kind) {
-  if (!isHome() || isMolting() || !progression.moltsAvailable() || !MOLT_KINDS[kind]) return false;
+  const pit = home.stationOf('moltPit');
+  if (!pit || isMolting() || !progression.moltsAvailable() || !MOLT_KINDS[kind]) return false;
+  if (Math.hypot(pit.x - player.x, pit.z - player.z) > STATION_REACH + 1) return false;
   stopWalking();
+  Object.assign(player, { x: pit.x, z: pit.z });
   player.combatTarget = null;
   player.gatherTarget = null;
   player.moltKind = kind;
   player.moltTimer = MOLT_SECONDS;
   moltPanel.close();
-  hud.log('progress', `Molting… ${MOLT_SECONDS} s`);
+  hud.log('progress', `You dig into the damp sand… molting ${MOLT_SECONDS} s`);
   refreshHud(null);
   persist();
   return true;
@@ -1884,7 +1896,7 @@ function enemyKilled(enemy, attacker = null) {
 
 function announceLevel() {
   soundAt('levelUp');
-  const moltReady = progression.moltsAvailable() ? ' · you can molt at home' : '';
+  const moltReady = progression.moltsAvailable() ? ' · you can molt in your molting pit' : '';
   hud.log('progress', `Level ${progression.state.level}! Max HP +8 · attack +1${moltReady}`);
   refreshHud(null);
 }
@@ -2026,8 +2038,9 @@ function updatePlayer(deltaTime) {
   if (isMolting()) {
     player.moltTimer -= deltaTime;
     player.speed = 0;
+    player.burial = Math.min(1, (player.burial || 0) + deltaTime / BURY_SECONDS);
     if (player.moltTimer <= 0) finishMolt();
-    hermit.update(deltaTime, { x: player.x, y: player.y, z: player.z, heading: player.heading, speed: 0, working: false, withdrawn: true, groundNormal: player.groundNormal });
+    hermit.update(deltaTime, { x: player.x, y: player.y, z: player.z, heading: player.heading, speed: 0, working: false, groundNormal: player.groundNormal, buried: smoothBurial() });
     return;
   }
   if (player.dyingTimer > 0) {
@@ -2166,7 +2179,8 @@ function updatePlayer(deltaTime) {
       player.gatherTarget = null;
     }
   }
-  hermit.update(deltaTime, { x: player.x, y: player.y, z: player.z, heading: player.heading, speed: player.speed, working, gatherType, gatherProgress: gatherShare, groundNormal: player.groundNormal });
+  if (player.burial) player.burial = Math.max(0, player.burial - deltaTime / BURY_SECONDS);
+  hermit.update(deltaTime, { x: player.x, y: player.y, z: player.z, heading: player.heading, speed: player.speed, working, gatherType, gatherProgress: gatherShare, groundNormal: player.groundNormal, buried: smoothBurial() });
 }
 
 function updateBodyWetness(deltaTime) {
@@ -2601,7 +2615,10 @@ hud.onBuild(() => {
   if (!anyPanelOpen() && isHome()) buildPanel.open();
 });
 hud.onMolt(() => {
-  if (isHome() && !anyPanelOpen() && !isMolting()) moltPanel.open();
+  if (!isHome() || anyPanelOpen() || isMolting()) return;
+  const pit = home.stationOf('moltPit');
+  if (pit) walkToStation(pit);
+  else hud.log('notice', 'Build a molting pit in your yard — you molt buried in its damp sand');
 });
 hud.onHelpers(() => {
   if (isHome() && !anyPanelOpen()) helpersPanel.open();
@@ -2763,6 +2780,14 @@ if (isScreenshotMode) {
   if (pose.scrollPanel) for (const body of hud.root.querySelectorAll('.workbench.visible .workbench-body')) body.scrollTop = body.scrollHeight;
   if (pose.expandImprove) hud.root.querySelector('.workbench [data-expand]')?.click();
   if (pose.moltPanel) moltPanel.open();
+  if (pose.buriedMolt) {
+    progression.setLevel(3);
+    buildAtDefaultSpot('moltPit', { free: true });
+    const pit = home.stationOf('moltPit');
+    Object.assign(player, { x: pit.x, z: pit.z, heading: pose.heading ?? 0 });
+    startMolt('crusher');
+    for (let step = 0; step < 150; step++) simulate(FIXED_STEP);
+  }
   if (pose.molting) startMolt('crusher');
   if (pose.backpack) openBackpack();
   if (pose.statusPanel) statusPanel.open();

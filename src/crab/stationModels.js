@@ -10,6 +10,7 @@ export const STATION_KINDS = {
   ropeWalk: { label: 'Rope walk', icon: '🪢', cost: { driftwood: 4, pebbles: 2 }, description: 'Twists 3 kelp into 1 cord in 40 s. Two at a time.', requires: 'burrowHeart' },
   grinder: { label: 'Grinder', icon: '🪨', cost: { pebbles: 6, clay: 2 }, description: 'Grinds 4 shell bits into 1 shell lime in 30 s. Two at a time.', requires: 'burrowHeart' },
   pantry: { label: 'Pantry', icon: '🧺', cost: { clay: 4, driftwood: 3 }, description: 'Food store. Helpers eat dried kelp from here before their nest box.', requires: 'burrowHeart' },
+  moltPit: { label: 'Molting pit', icon: '🕳', cost: { sand: 3, driftwood: 1 }, description: 'A hollow of damp sand. Bury yourself here to shed your skin safely when a molt is ready.' },
   dryingRack: { label: 'Drying rack', icon: '🍂', cost: { driftwood: 4, shellBits: 2 }, description: 'Stands in the sun in your yard. Dries 3 sea lettuce into 1 dried kelp in 60 s.', surface: true },
 };
 
@@ -155,6 +156,44 @@ function buildBedGeometry() {
   }));
 }
 
+const PIT_RINGS = [[0, 0.07], [0.5, 0.06], [0.9, 0.05], [1.2, 0.13], [1.45, 0.3], [1.7, 0.33], [1.95, 0.16], [2.25, 0.03], [2.45, -0.04]];
+const PIT_SEGMENTS = 36;
+
+function buildPitGeometry() {
+  const dampSand = linearColor(0.3, 0.22, 0.14);
+  const dugSand = linearColor(0.74, 0.62, 0.43);
+  const drySand = linearColor(0.86, 0.75, 0.54);
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const color = new THREE.Color();
+  for (const [ringIndex, [radius, height]] of PIT_RINGS.entries()) {
+    for (let segment = 0; segment < PIT_SEGMENTS; segment++) {
+      const angle = (segment / PIT_SEGMENTS) * Math.PI * 2;
+      const lumpiness = 1 + 0.35 * Math.sin(angle * 3 + 0.7) + 0.2 * Math.sin(angle * 7 + 2.1);
+      const rimShare = THREE.MathUtils.smoothstep(radius, 1.0, 1.6) * (1 - THREE.MathUtils.smoothstep(radius, 2.0, 2.45));
+      const wobble = radius * (1 + 0.06 * Math.sin(angle * 5 + 1.3));
+      positions.push(Math.cos(angle) * wobble, height * (1 + (lumpiness - 1) * rimShare), Math.sin(angle) * wobble);
+      if (radius < 1.2) color.lerpColors(dampSand, dugSand, THREE.MathUtils.smoothstep(radius, 0.6, 1.2));
+      else color.lerpColors(dugSand, drySand, THREE.MathUtils.smoothstep(radius, 1.5, 2.4));
+      color.multiplyScalar(0.94 + 0.06 * Math.sin(angle * 11 + ringIndex * 1.7));
+      colors.push(color.r, color.g, color.b);
+      if (ringIndex === 0) continue;
+      const current = ringIndex * PIT_SEGMENTS + segment;
+      const next = ringIndex * PIT_SEGMENTS + ((segment + 1) % PIT_SEGMENTS);
+      const inner = current - PIT_SEGMENTS;
+      const innerNext = next - PIT_SEGMENTS;
+      indices.push(inner, next, current, inner, innerNext, next);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function buildStationGeometries() {
   return {
     storage: buildStorageGeometry(),
@@ -164,5 +203,6 @@ export function buildStationGeometries() {
     pantry: buildPantryGeometry(),
     ropeWalk: buildRopeWalkGeometry(),
     grinder: buildGrinderGeometry(),
+    moltPit: buildPitGeometry(),
   };
 }

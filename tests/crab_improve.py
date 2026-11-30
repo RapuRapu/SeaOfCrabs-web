@@ -70,15 +70,24 @@ LOGIC = r'''
   d.progression.setLevel(3);
   out.moltsAtLevelThree = d.progression.moltsAvailable();
 
+  d.goHome();
+  out.pitNeeded = d.startMolt('crusher') === false;
+  Object.assign(d.save.inventory, { sand: 3, driftwood: 1 });
+  out.pitBuilt = d.buildAtDefaultSpot('moltPit');
   d.leaveHome();
   out.surfaceMoltRefused = d.startMolt('crusher') === false;
-  d.goHome();
+  const pit = d.home.stationOf('moltPit');
+  Object.assign(d.player, { x: pit.x, z: pit.z });
   out.moltStarted = d.startMolt('crusher');
+  step(2);
+  out.buried = d.hermit.root.position.y < d.player.y - 0.15;
   const attackBefore = d.playerStats().attack;
   step(30);
   out.stillMoltingAt30 = d.isMolting();
   step(31);
   out.molts = [...d.progression.state.molts];
+  step(2);
+  out.climbedOut = Math.abs(d.hermit.root.position.y - d.player.y) < 0.02;
   out.softAfterMolt = d.isSoft();
   out.softDefense = d.playerStats().defense;
   out.attackGrowth = +(d.playerStats().attack / attackBefore).toFixed(3);
@@ -160,7 +169,8 @@ with sync_playwright() as playwright:
         'spikesReplacePlate': logic['replaceRefusedSame'] and logic['spikesThorns'] == 3 and logic['spikesDefense'] == 9,
         'bindings': logic['masterworkClawAttack'] == 9 and logic['wireAttack'] == 10 and abs(logic['threadInterval'] - 0.9) < 1e-9 and logic['kelpHeal'] == 1,
         'moltSchedule': logic['moltsAtLevelOne'] == 0 and logic['moltsAtLevelThree'] == 1 and logic['moltsAtTen'] == 0 and logic['moltsAtTwelve'] == 1 and logic['moltsAt23'] == 7 and logic['moltsAtCap'] == 8 and logic['levelCap'] == 50,
-        'moltAtHomeOnly': logic['surfaceMoltRefused'] and logic['moltStarted'] and logic['stillMoltingAt30'],
+        'moltInPitOnly': logic['pitNeeded'] and logic['pitBuilt'] and logic['surfaceMoltRefused'] and logic['moltStarted'] and logic['stillMoltingAt30'],
+        'buriedWhileMolting': logic['buried'] and logic['climbedOut'],
         'moltGrowsAndSoftens': logic['molts'] == ['crusher'] and logic['softAfterMolt'] and logic['softDefense'] == 5 and logic['attackGrowth'] > 1 and logic['hardAgain'],
         'clawSkill': 9.5 < logic['skillAfter187'] < 10.5 and logic['skillCap'] == 20 and logic['skillAfterDeath'] == 9.5,
         'statusShowsGrowth': bool(logic['backpackGrowth']) and 'Claw skill9.5 / 20' in logic['backpackGrowth'],
@@ -217,14 +227,17 @@ with sync_playwright() as playwright:
       const d = window.__debug;
       d.workbenchPanel.close();
       d.progression.setLevel(3);
+      Object.assign(d.save.inventory, { sand: 3, driftwood: 1 });
+      if (!d.home.hasStation('moltPit')) d.buildAtDefaultSpot('moltPit');
       d.goHome();
-      d.refreshHud && d.refreshHud(null);
+      d.refreshHud(null);
       return true;
     }''')
     wait_frames(touch, 6)
     button_visible = touch.evaluate("() => { const b = document.querySelector('#hud .molt-button'); return b && !b.classList.contains('hidden') && b.getBoundingClientRect().width > 0 ? b.textContent : null; }")
     if button_visible:
         touch.tap('#hud .molt-button')
+        touch.evaluate('() => { const d = window.__debug; for (let t = 0; t < 15 && !d.moltPanel.isOpen; t += 1/60) d.simulate(1/60); }')
         wait_frames(touch)
     panel_open = touch.evaluate('() => window.__debug.moltPanel.isOpen')
     if panel_open:
