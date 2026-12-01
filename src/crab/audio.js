@@ -224,8 +224,19 @@ export function createAudio({ context = null } = {}) {
       for (let flap = 0; flap < 4; flap++) end = Math.max(end, noise(at + flap * 0.14, 0.12, out, { type: 'lowpass', frequency: 900, endFrequency: 300, peak: 0.32, attack: 0.02 }));
       return end;
     },
-    thunderFar: (at, out) => Math.max(noise(at, 3.2, out, { type: 'lowpass', frequency: 260, endFrequency: 90, q: 0.7, peak: 0.55, attack: 0.35 }), noise(at + 0.4, 2.2, out, { type: 'lowpass', frequency: 160, endFrequency: 60, q: 0.9, peak: 0.4, attack: 0.5 })),
-    thunderNear: (at, out) => Math.max(noise(at, 0.18, out, { type: 'highpass', frequency: 1800, peak: 0.6, attack: 0.002 }), noise(at + 0.03, 0.5, out, { type: 'lowpass', frequency: 1400, endFrequency: 200, peak: 0.7, attack: 0.01 }), SOUNDS.thunderFar(at + 0.15, out)),
+    thunderFar: (at, out) => {
+      let end = at;
+      for (let burst = 0; burst < 6; burst++) {
+        const start = at + burst * 0.42 + Math.random() * 0.3;
+        end = Math.max(end, noise(start, 1.0 + Math.random() * 0.7, out, { type: 'lowpass', frequency: 750, endFrequency: 240, q: 0.8, peak: 0.75 * (1 - burst * 0.11), attack: 0.1 + Math.random() * 0.15 }));
+      }
+      return end;
+    },
+    thunderNear: (at, out) => Math.max(
+      noise(at, 0.28, out, { type: 'highpass', frequency: 2200, peak: 0.9, attack: 0.002 }),
+      noise(at + 0.02, 0.8, out, { type: 'bandpass', frequency: 1200, endFrequency: 320, q: 0.6, peak: 1.0, attack: 0.004 }),
+      SOUNDS.thunderFar(at + 0.2, out),
+    ),
     fishPlop: (at, out) => Math.max(tone(at, 0.08, out, { frequency: 1100 * variation(0.2), endFrequency: 260, peak: 0.22 }), noise(at, 0.05, out, { frequency: 1800, q: 1, peak: 0.05 })),
     craft: (at, out) => {
       let end = 0;
@@ -272,7 +283,7 @@ export function createAudio({ context = null } = {}) {
   };
   Object.assign(SOUNDS, { gatherKelp: SOUNDS.gatherSeaLettuce, gatherPebbles: SOUNDS.gatherShellBits, gatherSand: SOUNDS.gatherShellBits, gatherClay: SOUNDS.gatherDriftwood });
 
-  const PRIORITY_SOUNDS = new Set(['levelUp', 'death', 'recoverRemains', 'craft', 'alert', 'enchantSuccess', 'enchantBreak']);
+  const PRIORITY_SOUNDS = new Set(['thunderFar', 'thunderNear', 'levelUp', 'death', 'recoverRemains', 'craft', 'alert', 'enchantSuccess', 'enchantBreak']);
 
   function play(name, { at = null, distance = 0, volume = 1 } = {}) {
     if (!SOUNDS[name]) return false;

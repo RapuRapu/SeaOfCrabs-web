@@ -1020,12 +1020,14 @@ const WEATHER_WARNINGS = {
 };
 const RAIN_WETTING_SECONDS = 20;
 const RAIN_DRYING_SECONDS = 120;
+const BASE_EXPOSURE = 0.82;
 const LIGHTNING_MINIMUM_GAP = 4;
 const LIGHTNING_EXTRA_GAP = 10;
 const LIGHTNING_CRAB_CHANCE = 0.006;
 const LIGHTNING_CRAB_DAMAGE_SHARE = 0.7;
 const LIGHTNING_REACH = 2.2;
 const LIGHTNING_TARGET_SEARCH = 10;
+const LIGHTNING_IN_VIEW_SHARE = 0.6;
 const THUNDER_UNITS_PER_SECOND = 28;
 const SHELTER_REACH = 4.5;
 const FLOOD_CHECK_SECONDS = 1;
@@ -1089,14 +1091,15 @@ function lightningStrike() {
   let target;
   if (hitsCrab) target = { x: player.x, z: player.z, height: 0, station: null };
   else {
-    const angle = Math.random() * Math.PI * 2;
-    const distance = 18 + Math.random() * 70;
-    target = tallestNear(player.x + Math.cos(angle) * distance, player.z + Math.sin(angle) * distance);
+    const inView = Math.random() < LIGHTNING_IN_VIEW_SHARE;
+    const offsetX = (Math.random() - 0.5) * (inView ? 36 : 140);
+    const offsetZ = inView ? Math.random() * 18 : (Math.random() - 0.5) * 140;
+    target = tallestNear(player.x + offsetX, player.z + offsetZ);
   }
   const groundY = world.heightAt(target.x, target.z) + target.height;
   lightning.strike(new THREE.Vector3(target.x, groundY, target.z), camera);
   const distance = Math.hypot(target.x - player.x, target.z - player.z);
-  if (audioUnlocked) audio.play(distance < 25 ? 'thunderNear' : 'thunderFar', { at: audio.now() + distance / THUNDER_UNITS_PER_SECOND, volume: 1 });
+  if (audioUnlocked) audio.play(distance < 30 ? 'thunderNear' : 'thunderFar', { at: audio.now() + distance / THUNDER_UNITS_PER_SECOND, volume: 1.4 });
   if (hitsCrab || (player.alive && distance < LIGHTNING_REACH)) {
     const damage = Math.ceil(progression.maxHealth() * LIGHTNING_CRAB_DAMAGE_SHARE);
     progression.state.health -= damage;
@@ -2586,6 +2589,7 @@ function renderScene() {
   fog.upload();
   applyDaylight();
   pipeline.setFogEnabled(true);
+  pipeline.finalMaterial.uniforms.uExposure.value = BASE_EXPOSURE * (1 + lightning.state.flash * 0.45);
   if (rendersFrames) pipeline.render(scene, camera, { focusDistance: camera.position.distanceTo(playerFocusPoint.set(player.x, player.y + 0.6, player.z)), time: simulationTime });
   hud.setTide(tideLabel(), (seaLevelAt(save.worldTime) - TIDE_MIDDLE) / TIDE_AMPLITUDE / 2 + 0.5);
   hud.setClock(clockText(save.worldTime), daylight.state.isNight && WEATHER_KINDS[weather.state.kind].cloud < 0.5 ? '🌙' : WEATHER_KINDS[weather.state.kind].icon);
@@ -3060,7 +3064,7 @@ function placePlayerNear(x, z) {
 window.__debug = {
   props, life, hud, setShowPerformance, openStation, addBoardOrder, moveBoardOrder, removeBoardOrder, boardView, giveSatchel, boardOrders, processPanel, boardPanel, simulate, simulationTime: () => simulationTime, player, world, resources, navigation, save, tideState, camera, renderer, scene, pipeline, performanceMonitor, quality, qualityName,
   tracks, ripples, hermit, gear, hitPlayer, strike, workshop, workbenchPanel, salvageItem, startMovingStructure, dismantleStructure, moveStructureTo, isRecipeDiscovered, placement, cancelPlacement, previewPlacement, placementProblemAt, backpack, openBackpack, buildWorkshop, craftItem, wearItem, unequipItem, walkToWorkshop, setDestination, setPaused, handleTap, renderScene, updateCamera, seaLevelAt,
-  audio, isAudioUnlocked: () => audioUnlocked, progression, statusPanel, difficultyOf, experienceForKill, enemies, remains, engage, die, recoverRemains, playerStats, randomSource, upgradeTools, refineItem, modifyItem, startMolt, finishMolt, isMolting, isSoft, moltPanel, rack, rackPanel, eatKelp, useConsumable, craftSupply, assignQuickSlot, quickSlots, isWellFed, walkToRack, helpers, helpersPanel, equipHelper, openMap, startSleeping, wakeUp, isRested, mapView, fog, chooseStation, rescueHelperAt, walkToStranded, home, isHome, weather, lightningStrike, floodStations, repairStation, isSheltered, storage, storagePanel, buildPanel, getCameraDistance: () => cameraDistance, buildStation, buildAtDefaultSpot, stationBuildProblem, colonyStage, walkToStation, wakeSpot, persist, startOver,
+  audio, isAudioUnlocked: () => audioUnlocked, progression, statusPanel, difficultyOf, experienceForKill, enemies, remains, engage, die, recoverRemains, playerStats, randomSource, upgradeTools, refineItem, modifyItem, startMolt, finishMolt, isMolting, isSoft, moltPanel, rack, rackPanel, eatKelp, useConsumable, craftSupply, assignQuickSlot, quickSlots, isWellFed, walkToRack, helpers, helpersPanel, equipHelper, openMap, startSleeping, wakeUp, isRested, mapView, fog, chooseStation, rescueHelperAt, walkToStranded, home, isHome, weather, lightning, lightningStrike, floodStations, repairStation, isSheltered, storage, storagePanel, buildPanel, getCameraDistance: () => cameraDistance, buildStation, buildAtDefaultSpot, stationBuildProblem, colonyStage, walkToStation, wakeSpot, persist, startOver,
   refreshHud,
   goHome: () => placePlayerNear(YARD.x - 1, YARD.z + 5),
   leaveHome: () => placePlayerNear(YARD.x - 30, YARD.z),

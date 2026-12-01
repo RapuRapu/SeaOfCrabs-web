@@ -51,6 +51,7 @@ export function createDaylight(lighting, lightLevel) {
   function update(worldTime, weather = null, flash = 0) {
     const cloud = weather ? weather.cloud : 0;
     const fogginess = weather ? weather.fog : 0;
+    const rain = weather ? weather.rain : 0;
     const hourAngle = (dayFraction(worldTime) - 0.5) * Math.PI * 2;
     const phase = moonPhase(worldTime);
     skyDirection(hourAngle, sunDirection);
@@ -78,7 +79,7 @@ export function createDaylight(lighting, lightLevel) {
     lighting.hazeColor.lerp(grey, Math.max(greyness, fogginess * 0.85));
     lighting.sunColor.multiplyScalar(1 - cloud * 0.93);
     if (flash > 0) {
-      lighting.sunColor.add(flashTint.setRGB(2.2, 2.3, 2.8).multiplyScalar(flash));
+      lighting.sunColor.add(flashTint.setRGB(1.2, 1.3, 1.6).multiplyScalar(flash));
       lighting.hazeColor.lerp(flashTint.setRGB(0.6, 0.62, 0.7), flash * 0.5);
     }
     lightLevel.setRGB(1, 1, 1).lerp(LIGHT_LEVEL_NIGHT, dusk).add(moonTint(moonLight * 0.12)).multiplyScalar(1 - cloud * 0.35).addScalar(flash * 0.6);
@@ -87,7 +88,7 @@ export function createDaylight(lighting, lightLevel) {
       moonLight,
       daylight,
       isNight: daylight < 0.05,
-      environmentIntensity: (DAY_ENVIRONMENT * daylight * (1 + cloud * 1.1) + NIGHT_ENVIRONMENT * dusk + MOON_ENVIRONMENT * moonLight * (1 - cloud) + TWILIGHT_ENVIRONMENT * twilight) + flash * 1.2,
+      environmentIntensity: (DAY_ENVIRONMENT * daylight * (1 + cloud * 1.1) * (1 - rain * 0.55) + NIGHT_ENVIRONMENT * dusk + MOON_ENVIRONMENT * moonLight * (1 - cloud) + TWILIGHT_ENVIRONMENT * twilight) + flash * 0.7,
     });
     return state;
   }
