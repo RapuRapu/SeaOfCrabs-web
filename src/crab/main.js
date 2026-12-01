@@ -1029,6 +1029,7 @@ const LIGHTNING_REACH = 2.2;
 const LIGHTNING_TARGET_SEARCH = 10;
 const LIGHTNING_IN_VIEW_SHARE = 0.6;
 const THUNDER_UNITS_PER_SECOND = 28;
+const THUNDER_VIBRATION = [90, 40, 220, 60, 140, 80, 90];
 const SHELTER_REACH = 4.5;
 const FLOOD_CHECK_SECONDS = 1;
 const HEADWIND_SLOWDOWN = 0.35;
@@ -1099,7 +1100,9 @@ function lightningStrike() {
   const groundY = world.heightAt(target.x, target.z) + target.height;
   lightning.strike(new THREE.Vector3(target.x, groundY, target.z), camera);
   const distance = Math.hypot(target.x - player.x, target.z - player.z);
-  if (audioUnlocked) audio.play(distance < 30 ? 'thunderNear' : 'thunderFar', { at: audio.now() + distance / THUNDER_UNITS_PER_SECOND, volume: 1.4 });
+  const thunderDelay = distance / THUNDER_UNITS_PER_SECOND;
+  if (audioUnlocked) audio.play(distance < 30 ? 'thunderNear' : 'thunderFar', { at: audio.now() + thunderDelay, volume: distance < 30 ? 1.4 : 1.15 });
+  if (distance < 30 && navigator.vibrate) setTimeout(() => navigator.vibrate(THUNDER_VIBRATION), thunderDelay * 1000);
   if (hitsCrab || (player.alive && distance < LIGHTNING_REACH)) {
     const damage = Math.ceil(progression.maxHealth() * LIGHTNING_CRAB_DAMAGE_SHARE);
     progression.state.health -= damage;

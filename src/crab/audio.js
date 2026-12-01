@@ -1,5 +1,6 @@
 const SILENT = 0.0001;
 const NOISE_SECONDS = 4;
+const THUNDER_ENVELOPE_RATE = 80;
 const MAX_VOICES = 16;
 const HEARING_DISTANCE = 45;
 const MUSIC_TEMPO = 76;
@@ -43,6 +44,7 @@ export function createAudio({ context = null } = {}) {
   let audio = context;
   let nodes = null;
   let noiseBuffer = null;
+  const softClipCurve = new Float32Array(1024).map((_, index) => Math.tanh(((index / 1023) * 2 - 1) * 2.2) / Math.tanh(2.2));
   const voiceEnds = [];
   const volumes = { music: 0.55, effects: 0.8 };
   const music = { playing: false, mood: 'calm', nextBeat: 0, beat: 0, timer: 0, melodyNote: 2 };
@@ -98,6 +100,65 @@ export function createAudio({ context = null } = {}) {
     source.start(at, Math.random() * (NOISE_SECONDS - duration - 0.05));
     source.stop(end + 0.02);
     return end;
+  }
+
+  function thunderEnvelope(length, near) {
+    const count = Math.ceil(length * THUNDER_ENVELOPE_RATE);
+    const values = new Float32Array(count);
+    const rolls = [];
+    let rollTime = near ? 0 : 0.25 + Math.random() * 0.4;
+    for (let roll = 0; rollTime < length - 1.2; roll++) {
+      const strength = (near && roll === 0 ? 1 : 0.45 + Math.random() * 0.5) * Math.pow(0.86, roll);
+      rolls.push({ start: rollTime, rise: near && roll === 0 ? 0.03 : 0.12 + Math.random() * 0.25, decay: 0.5 + Math.random() * 0.9, strength });
+      rollTime += 0.35 + Math.random() * 0.9;
+    }
+    let flutter = 1;
+    let flutterTarget = 1;
+    for (let index = 0; index < count; index++) {
+      const time = index / THUNDER_ENVELOPE_RATE;
+      if (index % 6 === 0) flutterTarget = 0.5 + Math.random() * 0.5;
+      flutter += (flutterTarget - flutter) * 0.35;
+      let level = 0;
+      for (const roll of rolls) {
+        const since = time - roll.start;
+        if (since < 0) continue;
+        level += roll.strength * (since < roll.rise ? since / roll.rise : Math.exp(-(since - roll.rise) / roll.decay));
+      }
+      const tail = Math.min(1, (length - time) / 1.5);
+      values[index] = Math.min(1.2, level) * flutter * Math.max(0, tail);
+    }
+    values[0] = 0;
+    return values;
+  }
+
+  function thunder(at, destination, near) {
+    const length = near ? 6.5 : 7.5;
+    const envelope = thunderEnvelope(length, near);
+    const layers = [
+      { type: 'lowpass', from: near ? 1500 : 750, to: 160, q: 0.8, drive: near ? 4 : 3, level: near ? 0.8 : 0.6 },
+      { type: 'lowpass', from: 110, to: 60, q: 0.7, drive: 1, level: near ? 1.3 : 1.0 },
+    ];
+    for (const layer of layers) {
+      const source = audio.createBufferSource();
+      source.buffer = noiseBuffer;
+      source.loop = true;
+      const filter = audio.createBiquadFilter();
+      filter.type = layer.type;
+      filter.Q.value = layer.q;
+      filter.frequency.setValueAtTime(layer.from, at);
+      filter.frequency.exponentialRampToValueAtTime(layer.to, at + length);
+      const drive = audio.createGain();
+      drive.gain.value = layer.drive;
+      const shaper = audio.createWaveShaper();
+      shaper.curve = softClipCurve;
+      const level = audio.createGain();
+      level.gain.value = 0;
+      level.gain.setValueCurveAtTime(envelope.map((value) => value * layer.level), at, length);
+      source.connect(filter).connect(drive).connect(shaper).connect(level).connect(destination);
+      source.start(at, Math.random() * (NOISE_SECONDS - 0.1));
+      source.stop(at + length + 0.05);
+    }
+    return at + length;
   }
 
   function tone(at, duration, destination, { type = 'sine', frequency = 440, endFrequency = frequency, peak = 0.3, attack = 0.003, detune = 0 } = {}) {
@@ -224,18 +285,11 @@ export function createAudio({ context = null } = {}) {
       for (let flap = 0; flap < 4; flap++) end = Math.max(end, noise(at + flap * 0.14, 0.12, out, { type: 'lowpass', frequency: 900, endFrequency: 300, peak: 0.32, attack: 0.02 }));
       return end;
     },
-    thunderFar: (at, out) => {
-      let end = at;
-      for (let burst = 0; burst < 6; burst++) {
-        const start = at + burst * 0.42 + Math.random() * 0.3;
-        end = Math.max(end, noise(start, 1.0 + Math.random() * 0.7, out, { type: 'lowpass', frequency: 750, endFrequency: 240, q: 0.8, peak: 0.75 * (1 - burst * 0.11), attack: 0.1 + Math.random() * 0.15 }));
-      }
-      return end;
-    },
+    thunderFar: (at, out) => thunder(at, out, false),
     thunderNear: (at, out) => Math.max(
-      noise(at, 0.28, out, { type: 'highpass', frequency: 2200, peak: 0.9, attack: 0.002 }),
-      noise(at + 0.02, 0.8, out, { type: 'bandpass', frequency: 1200, endFrequency: 320, q: 0.6, peak: 1.0, attack: 0.004 }),
-      SOUNDS.thunderFar(at + 0.2, out),
+      noise(at, 0.3, out, { type: 'highpass', frequency: 2600, peak: 0.85, attack: 0.002 }),
+      noise(at + 0.03, 0.9, out, { type: 'bandpass', frequency: 1800, endFrequency: 500, q: 0.7, peak: 0.7, attack: 0.004 }),
+      thunder(at + 0.06, out, true),
     ),
     fishPlop: (at, out) => Math.max(tone(at, 0.08, out, { frequency: 1100 * variation(0.2), endFrequency: 260, peak: 0.22 }), noise(at, 0.05, out, { frequency: 1800, q: 1, peak: 0.05 })),
     craft: (at, out) => {
