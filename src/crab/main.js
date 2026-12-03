@@ -1031,6 +1031,8 @@ const LIGHTNING_REACH = 2.2;
 const LIGHTNING_TARGET_SEARCH = 10;
 const LIGHTNING_IN_VIEW_SHARE = 0.6;
 const THUNDER_UNITS_PER_SECOND = 28;
+const THUNDER_NEAR_DISTANCE = 22;
+const THUNDER_MID_DISTANCE = 45;
 const SHELTER_REACH = 4.5;
 const FLOOD_CHECK_SECONDS = 1;
 const HEADWIND_SLOWDOWN = 0.35;
@@ -1144,7 +1146,8 @@ function lightningStrike() {
   lightning.strike(new THREE.Vector3(target.x, groundY, target.z), camera);
   const distance = Math.hypot(target.x - player.x, target.z - player.z);
   const thunderDelay = distance / THUNDER_UNITS_PER_SECOND;
-  if (audioUnlocked) audio.play(distance < 30 ? 'thunderNear' : 'thunderFar', { at: audio.now() + thunderDelay, volume: distance < 30 ? 1.4 : 1.15 });
+  const thunderSound = distance < THUNDER_NEAR_DISTANCE ? 'thunderNear' : distance < THUNDER_MID_DISTANCE ? 'thunderMid' : 'thunderFar';
+  if (audioUnlocked) audio.play(thunderSound, { at: audio.now() + thunderDelay, volume: 1.3 });
   if (hitsCrab || (player.alive && distance < LIGHTNING_REACH)) {
     const damage = Math.ceil(progression.maxHealth() * LIGHTNING_CRAB_DAMAGE_SHARE);
     progression.state.health -= damage;
@@ -1839,6 +1842,7 @@ function updateAudio(deltaTime) {
     waveIntensity: Math.max(0.15, 1 - THREE.MathUtils.smoothstep(heightAboveSea, 0.5, 9)),
     wind: Math.max(THREE.MathUtils.smoothstep(-player.z, 65, 95), weather.state.wind * weather.state.wind),
     rain: weather.state.rain,
+    thunder: weather.state.lightning,
     underwater: player.waterDepth > HEAD_UNDERWATER_DEPTH,
   });
   const fighting = enemies.list.some((enemy) => enemy.state === 'chase' || enemy.state === 'landing');

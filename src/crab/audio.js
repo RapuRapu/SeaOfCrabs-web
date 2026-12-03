@@ -1,6 +1,27 @@
+import thunderStrike1 from './sounds/thunderStrike1.mp3';
+import thunderStrike2 from './sounds/thunderStrike2.mp3';
+import thunderStrike3 from './sounds/thunderStrike3.mp3';
+import thunderRumbleBig from './sounds/thunderRumbleBig.mp3';
+import thunderRoll1 from './sounds/thunderRoll1.mp3';
+import thunderRoll2 from './sounds/thunderRoll2.mp3';
+import thunderRoll3 from './sounds/thunderRoll3.mp3';
+import thunderRoll4 from './sounds/thunderRoll4.mp3';
+import thunderRoll5 from './sounds/thunderRoll5.mp3';
+import thunderRoll6 from './sounds/thunderRoll6.mp3';
+import thunderDistantBed from './sounds/thunderDistantBed.mp3';
+
 const SILENT = 0.0001;
 const NOISE_SECONDS = 4;
-const THUNDER_ENVELOPE_RATE = 80;
+const CLIP_RATE_VARIATION = 0.08;
+const THUNDER_BED_LOOP_START = 0.25;
+const THUNDER_BED_LOOP_SECONDS = 45;
+const THUNDER_BED_LEVEL = 0.22;
+const THUNDER_CLIP_FILES = {
+  strike: [thunderStrike1, thunderStrike2, thunderStrike3],
+  mid: [thunderRumbleBig, thunderStrike1, thunderStrike2, thunderStrike3],
+  far: [thunderRoll1, thunderRoll2, thunderRoll3, thunderRoll4, thunderRoll5, thunderRoll6],
+  bed: [thunderDistantBed],
+};
 const MAX_VOICES = 16;
 const HEARING_DISTANCE = 45;
 const MUSIC_TEMPO = 76;
@@ -44,11 +65,13 @@ export function createAudio({ context = null } = {}) {
   let audio = context;
   let nodes = null;
   let noiseBuffer = null;
-  const softClipCurve = new Float32Array(1024).map((_, index) => Math.tanh(((index / 1023) * 2 - 1) * 2.2) / Math.tanh(2.2));
+  const decodedClips = {};
+  const lastClipPicked = {};
+  let clipsReady = null;
   const voiceEnds = [];
   const volumes = { music: 0.55, effects: 0.8 };
   const music = { playing: false, mood: 'calm', nextBeat: 0, beat: 0, timer: 0, melodyNote: 2 };
-  const ambience = { started: false, waveIntensity: 0.6, wind: 0, rain: 0, underwater: false };
+  const ambience = { started: false, waveIntensity: 0.6, wind: 0, rain: 0, thunder: 0, underwater: false };
 
   function ensure() {
     if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -83,6 +106,7 @@ export function createAudio({ context = null } = {}) {
     ambienceBus.gain.value = volumes.effects;
     ambienceBus.connect(underwaterFilter);
     nodes = { master, underwaterFilter, reverb, effects, musicBus, ambienceBus };
+    decodeClips();
     return audio;
   }
 
@@ -102,63 +126,42 @@ export function createAudio({ context = null } = {}) {
     return end;
   }
 
-  function thunderEnvelope(length, near) {
-    const count = Math.ceil(length * THUNDER_ENVELOPE_RATE);
-    const values = new Float32Array(count);
-    const rolls = [];
-    let rollTime = near ? 0 : 0.25 + Math.random() * 0.4;
-    for (let roll = 0; rollTime < length - 1.2; roll++) {
-      const strength = (near && roll === 0 ? 1 : 0.45 + Math.random() * 0.5) * Math.pow(0.86, roll);
-      rolls.push({ start: rollTime, rise: near && roll === 0 ? 0.03 : 0.12 + Math.random() * 0.25, decay: 0.5 + Math.random() * 0.9, strength });
-      rollTime += 0.35 + Math.random() * 0.9;
-    }
-    let flutter = 1;
-    let flutterTarget = 1;
-    for (let index = 0; index < count; index++) {
-      const time = index / THUNDER_ENVELOPE_RATE;
-      if (index % 6 === 0) flutterTarget = 0.5 + Math.random() * 0.5;
-      flutter += (flutterTarget - flutter) * 0.35;
-      let level = 0;
-      for (const roll of rolls) {
-        const since = time - roll.start;
-        if (since < 0) continue;
-        level += roll.strength * (since < roll.rise ? since / roll.rise : Math.exp(-(since - roll.rise) / roll.decay));
-      }
-      const tail = Math.min(1, (length - time) / 1.5);
-      values[index] = Math.min(1.2, level) * flutter * Math.max(0, tail);
-    }
-    values[0] = 0;
-    return values;
+  function decodeClips() {
+    if (clipsReady) return clipsReady;
+    ensure();
+    const decodeOne = (bytes) => audio.decodeAudioData(bytes.slice().buffer).catch(() => null);
+    clipsReady = Promise.all(Object.entries(THUNDER_CLIP_FILES).map(async ([group, files]) => {
+      decodedClips[group] = (await Promise.all(files.map(decodeOne))).filter(Boolean);
+    }));
+    return clipsReady;
   }
 
-  function thunder(at, destination, near) {
-    const length = near ? 6.5 : 7.5;
-    const envelope = thunderEnvelope(length, near);
-    const layers = [
-      { type: 'lowpass', from: near ? 1500 : 750, to: 160, q: 0.8, drive: near ? 4 : 3, level: near ? 0.8 : 0.6 },
-      { type: 'lowpass', from: 110, to: 60, q: 0.7, drive: 1, level: near ? 1.3 : 1.0 },
-    ];
-    for (const layer of layers) {
-      const source = audio.createBufferSource();
-      source.buffer = noiseBuffer;
-      source.loop = true;
+  function playClip(group, at, destination, { rate = 1, lowpass = 0, level = 1, reverbSend = 0 }) {
+    const choices = decodedClips[group];
+    if (!choices?.length) return at;
+    let pick = Math.floor(Math.random() * choices.length);
+    if (choices.length > 1 && pick === lastClipPicked[group]) pick = (pick + 1) % choices.length;
+    lastClipPicked[group] = pick;
+    const source = audio.createBufferSource();
+    source.buffer = choices[pick];
+    source.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * CLIP_RATE_VARIATION);
+    let chain = source;
+    if (lowpass) {
       const filter = audio.createBiquadFilter();
-      filter.type = layer.type;
-      filter.Q.value = layer.q;
-      filter.frequency.setValueAtTime(layer.from, at);
-      filter.frequency.exponentialRampToValueAtTime(layer.to, at + length);
-      const drive = audio.createGain();
-      drive.gain.value = layer.drive;
-      const shaper = audio.createWaveShaper();
-      shaper.curve = softClipCurve;
-      const level = audio.createGain();
-      level.gain.value = 0;
-      level.gain.setValueCurveAtTime(envelope.map((value) => value * layer.level), at, length);
-      source.connect(filter).connect(drive).connect(shaper).connect(level).connect(destination);
-      source.start(at, Math.random() * (NOISE_SECONDS - 0.1));
-      source.stop(at + length + 0.05);
+      filter.type = 'lowpass';
+      filter.frequency.value = lowpass;
+      chain = chain.connect(filter);
     }
-    return at + length;
+    const gain = audio.createGain();
+    gain.gain.value = level;
+    chain.connect(gain).connect(destination);
+    if (reverbSend) {
+      const send = audio.createGain();
+      send.gain.value = reverbSend;
+      gain.connect(send).connect(nodes.reverb);
+    }
+    source.start(at);
+    return at + source.buffer.duration / source.playbackRate.value;
   }
 
   function tone(at, duration, destination, { type = 'sine', frequency = 440, endFrequency = frequency, peak = 0.3, attack = 0.003, detune = 0 } = {}) {
@@ -285,12 +288,9 @@ export function createAudio({ context = null } = {}) {
       for (let flap = 0; flap < 4; flap++) end = Math.max(end, noise(at + flap * 0.14, 0.12, out, { type: 'lowpass', frequency: 900, endFrequency: 300, peak: 0.32, attack: 0.02 }));
       return end;
     },
-    thunderFar: (at, out) => thunder(at, out, false),
-    thunderNear: (at, out) => Math.max(
-      noise(at, 0.3, out, { type: 'highpass', frequency: 2600, peak: 0.85, attack: 0.002 }),
-      noise(at + 0.03, 0.9, out, { type: 'bandpass', frequency: 1800, endFrequency: 500, q: 0.7, peak: 0.7, attack: 0.004 }),
-      thunder(at + 0.06, out, true),
-    ),
+    thunderNear: (at, out) => playClip('strike', at, out, {}),
+    thunderMid: (at, out) => playClip('mid', at, out, { rate: 0.9, lowpass: 1100, level: 0.85, reverbSend: 0.25 }),
+    thunderFar: (at, out) => playClip('far', at, out, { rate: 0.95, lowpass: 1400, level: 0.7, reverbSend: 0.4 }),
     fishPlop: (at, out) => Math.max(tone(at, 0.08, out, { frequency: 1100 * variation(0.2), endFrequency: 260, peak: 0.22 }), noise(at, 0.05, out, { frequency: 1800, q: 1, peak: 0.05 })),
     craft: (at, out) => {
       let end = 0;
@@ -337,7 +337,7 @@ export function createAudio({ context = null } = {}) {
   };
   Object.assign(SOUNDS, { gatherKelp: SOUNDS.gatherSeaLettuce, gatherPebbles: SOUNDS.gatherShellBits, gatherSand: SOUNDS.gatherShellBits, gatherClay: SOUNDS.gatherDriftwood });
 
-  const PRIORITY_SOUNDS = new Set(['thunderFar', 'thunderNear', 'levelUp', 'death', 'recoverRemains', 'craft', 'alert', 'enchantSuccess', 'enchantBreak']);
+  const PRIORITY_SOUNDS = new Set(['thunderFar', 'thunderMid', 'thunderNear', 'levelUp', 'death', 'recoverRemains', 'craft', 'alert', 'enchantSuccess', 'enchantBreak']);
 
   function play(name, { at = null, distance = 0, volume = 1 } = {}) {
     if (!SOUNDS[name]) return false;
@@ -493,14 +493,31 @@ export function createAudio({ context = null } = {}) {
     }
   }
 
-  function setAmbience({ waveIntensity = ambience.waveIntensity, wind = ambience.wind, rain = ambience.rain, underwater = ambience.underwater } = {}) {
-    Object.assign(ambience, { waveIntensity, wind, rain, underwater });
+  function updateThunderBed(now) {
+    if (!ambience.thunderBedLevel) {
+      if (ambience.thunder <= 0 || !decodedClips.bed?.length) return;
+      const source = audio.createBufferSource();
+      source.buffer = decodedClips.bed[0];
+      source.loop = true;
+      source.loopStart = THUNDER_BED_LOOP_START;
+      source.loopEnd = THUNDER_BED_LOOP_START + THUNDER_BED_LOOP_SECONDS;
+      ambience.thunderBedLevel = audio.createGain();
+      ambience.thunderBedLevel.gain.value = 0;
+      source.connect(ambience.thunderBedLevel).connect(nodes.ambienceBus);
+      source.start(now, THUNDER_BED_LOOP_START + Math.random() * THUNDER_BED_LOOP_SECONDS);
+    }
+    ambience.thunderBedLevel.gain.setTargetAtTime(ambience.thunder * THUNDER_BED_LEVEL, now, 2);
+  }
+
+  function setAmbience({ waveIntensity = ambience.waveIntensity, wind = ambience.wind, rain = ambience.rain, thunder = ambience.thunder, underwater = ambience.underwater } = {}) {
+    Object.assign(ambience, { waveIntensity, wind, rain, thunder, underwater });
     if (!nodes) return;
     const now = audio.currentTime;
     if (ambience.started) {
       ambience.waveLevel.gain.setTargetAtTime(waveIntensity * 0.5, now, 0.4);
       ambience.windLevel.gain.setTargetAtTime(wind * 0.35, now, 0.6);
       ambience.rainLevel.gain.setTargetAtTime(rain * 0.3, now, 0.8);
+      updateThunderBed(now);
     }
     nodes.underwaterFilter.frequency.setTargetAtTime(underwater ? 650 : 20000, now, 0.15);
   }
@@ -529,6 +546,7 @@ export function createAudio({ context = null } = {}) {
     },
     unlock,
     play,
+    loadClips: decodeClips,
     renderSound: (name, at = 0) => {
       ensure();
       return SOUNDS[name](at, nodes.effects);

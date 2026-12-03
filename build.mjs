@@ -29,7 +29,7 @@ const result = await build({
   format: 'esm',
   minify: process.env.NO_MINIFY ? false : true,
   target: 'es2022',
-  loader: { '.glb': 'binary' },
+  loader: { '.glb': 'binary', '.mp3': 'binary' },
   write: false,
 });
 

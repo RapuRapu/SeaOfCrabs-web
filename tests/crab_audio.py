@@ -8,6 +8,7 @@ async ({ name, seconds, mood }) => {
   const rate = 44100;
   const context = new OfflineAudioContext(2, Math.ceil(rate * seconds), rate);
   const audio = window.__createAudio({ context });
+  await audio.loadClips();
   if (mood) {
     audio.setMusicMood(mood);
     const eighth = 60 / 76 / 2;
