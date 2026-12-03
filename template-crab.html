@@ -146,6 +146,21 @@
   #hud .health-text { position: absolute; inset: 0; font: bold 11px/15px system-ui, sans-serif; text-align: center; }
   #hud .experience-track { height: 5px; border-radius: 3px; background: rgba(0, 0, 0, 0.5); overflow: hidden; }
   #hud .experience-fill { height: 100%; background: #f2c14e; transition: width 0.3s; }
+  #hud .moisture-meters { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 46px); left: calc(max(8px, env(safe-area-inset-left)) + 154px); display: flex; flex-direction: column; gap: 3px; }
+  #hud.panel-open .moisture-meters { visibility: hidden; }
+  #hud .moisture-meter { display: flex; align-items: center; gap: 5px; width: 70px; height: 18px; padding: 2px 8px 2px 5px; border-radius: 11px; background: rgba(26, 34, 38, 0.6); }
+  #hud .moisture-meter.hidden { display: none; }
+  #hud .moisture-icon { font-size: 14px; line-height: 16px; width: 17px; text-align: center; }
+  #hud .moisture-track { flex: 1; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.5); overflow: hidden; }
+  #hud .moisture-meter.water .moisture-track { background: rgba(30, 70, 100, 0.75); }
+  #hud .moisture-meter.air .moisture-track { background: rgba(90, 110, 125, 0.7); }
+  #hud .moisture-meter.alarm .moisture-track { box-shadow: 0 0 0 1.5px #ff6a4d; }
+  #hud .moisture-fill { height: 100%; transition: width 0.25s; }
+  #hud .moisture-meter.water .moisture-fill { background: linear-gradient(#5f8cff, #2f4fd0); }
+  #hud .moisture-meter.air .moisture-fill { background: linear-gradient(#ffffff, #cfe6f5); }
+  #hud .moisture-meter.air.alarm .moisture-fill { background: linear-gradient(#ffd27a, #f08a3c); }
+  #hud .moisture-meter.alarm .moisture-fill { animation: moisture-alarm 0.8s ease-in-out infinite alternate; }
+  @keyframes moisture-alarm { from { opacity: 1; } to { opacity: 0.35; } }
   #hud .backpack .workbench-card { width: min(96vw, 760px); }
   #hud .storage-panel .workbench-card { width: min(96vw, 760px); }
   #hud .inventory-layout { display: flex; flex-direction: column; gap: 10px; }
@@ -278,6 +293,7 @@
   #hud .workbench .ready-row { background: #5a4422; border: 1px solid #e0b866; }
   #hud .buff-chip { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 96px); left: max(10px, env(safe-area-inset-left)); padding: 3px 10px; border-radius: 11px; background: rgba(90, 70, 30, 0.82); border: 1px solid #ffe2a8; font-size: 14px; }
   #hud .buff-chip.hidden { display: none; }
+  #hud .buff-chip.danger { background: rgba(150, 28, 22, 0.9); border-color: #ff8a73; color: #fff; animation: moisture-alarm 0.7s ease-in-out infinite alternate; }
   #hud .helpers-button { background: rgba(47, 127, 143, 0.92); border-color: #bfeaf2; }
   #hud .molt-button { background: rgba(150, 70, 120, 0.92); border-color: #ffc6e6; }
   #hud .molt-button.hidden { display: none; }

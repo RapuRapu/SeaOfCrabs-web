@@ -14,6 +14,9 @@ import { Joint, limbChain, parseModel } from './rig.js';
 import { applySeaside } from './seaside.js';
 import { cookAssetAvailable, createCook, loadCookAsset } from './cookAsset.js';
 
+const GULL_SLEEP_HEAD_TURN = 0.5;
+const GULL_SLEEP_HEAD_DROOP = 0.75;
+
 const CREATURE_BYTES = { shoreCrab: shoreCrabBytes, sandHopper: sandHopperBytes, gull: gullBytes, cockroach: cockroachBytes, rat: ratBytes, shipCat: shipCatBytes, moray: morayBytes, octopus: octopusBytes, mantisShrimp: mantisShrimpBytes, giantLobster: giantLobsterBytes };
 const GROUND_TAIL_KINDS = new Set(['rat']);
 const GROUND_TIP_SHARE = 0.15;
@@ -272,7 +275,7 @@ export function createCreature(kind, quality) {
     if (tail) tail.pose(0, 0, -hop * 0.5 + startle * 0.3);
   }
 
-  function poseGull({ flying, flap, strike, windup, time }) {
+  function poseGull({ flying, flap, strike, windup, time, sleep = 0 }) {
     for (const wing of wings) {
       const folded = 1 - flying;
       wing.joints[0].pose(flying * flap - folded * WING_FOLD.lower, wing.side * folded * WING_FOLD.sweep);
@@ -284,7 +287,7 @@ export function createCreature(kind, quality) {
       leg.joints[1].pose(0);
       leg.joints[2].pose(0);
     }
-    if (head) head.pose(0, 0, strike * 0.7 - windup * 0.3 + 0.05 * Math.sin(time * 1.7));
+    if (head) head.pose(0, sleep * GULL_SLEEP_HEAD_TURN, strike * 0.7 - windup * 0.3 + (1 - sleep) * 0.05 * Math.sin(time * 1.7) + sleep * (GULL_SLEEP_HEAD_DROOP + 0.03 * Math.sin(time * 0.9)));
   }
 
   function swayTail(time, amount, lift = 0) {

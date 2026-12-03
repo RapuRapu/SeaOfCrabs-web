@@ -3,7 +3,8 @@ import { attackOf, defenseOf, levelOf, labelOf, canLoot, takeFrom, giveUpLoot, l
 import { createPerformanceMonitor } from '../performance.js';
 import { QUALITY_LEVELS, chosenQualityName, storeQualityName } from './quality.js';
 import { seaUniforms, SEA_COMMON_GLSL, lighting, cutawayUniforms } from './seaside.js';
-import { createDaylight, clockText, dayStartTime, DAY_SECONDS } from './daylight.js';
+import { createDaylight, clockText, dayStartTime, DAY_SECONDS, daylightAt, isNightAt } from './daylight.js';
+import { createMoisture, shellWaterCapacity, AIR_SECONDS, DROWNING_HEALTH_SHARE_PER_SECOND } from './moisture.js';
 import { createWeather, WEATHER_KINDS, FORCEABLE_WEATHER } from './weather.js';
 import { createRain } from './rain.js';
 import { createLightning } from './lightning.js';
@@ -458,6 +459,7 @@ const isHome = () => home.isInYard(player.x, player.z);
 const remains = createRemains(scene, world, quality, hud.root, save.remains);
 const enemies = createEnemies({
   scene,
+  isNight: () => isNightAt(save.worldTime),
   world,
   navigation,
   quality,
@@ -1035,6 +1037,48 @@ const HEADWIND_SLOWDOWN = 0.35;
 const weatherMemory = { kind: null, slotIndex: null, nextStrikeIn: LIGHTNING_MINIMUM_GAP, floodCheckIn: 0, rainWetness: 0 };
 
 const isSheltered = () => Math.hypot(player.x - home.shelterSpot.x, player.z - home.shelterSpot.z) < SHELTER_REACH;
+const SUN_BLOCKED_BY_CLOUD = 0.9;
+const moisture = createMoisture(save.moisture);
+const MOISTURE_NEWS = {
+  waterLow: ['notice', '💧 Your shell water is running low — find the sea, a pool or wet sand'],
+  driedOut: ['notice', '💧 Your gills are drying out — you move slower until you get wet'],
+  waterRestored: ['progress', '💧 Shell water refilled — you move normally again'],
+  airLow: ['notice', '🫧 Running out of air — head for shallower water'],
+  drowning: ['combat', '🫧 Out of air — you are drowning!'],
+};
+
+function updateMoisture(deltaTime) {
+  if (!player.alive || player.dyingTimer > 0) return;
+  const events = moisture.update(deltaTime, {
+    waterCapacity: shellWaterCapacity(gear.wornShell()),
+    inWater: player.waterDepth > BODY_WET_MINIMUM_DEPTH,
+    headUnderwater: player.waterDepth > HEAD_UNDERWATER_DEPTH * player.size,
+    onWetSand: player.y < tideState.wetLevel,
+    sheltered: isSheltered() || isMolting(),
+    sunshine: daylightAt(save.worldTime) * (1 - SUN_BLOCKED_BY_CLOUD * weather.state.cloud),
+    wind: weather.state.wind,
+    rain: weather.state.rain,
+  });
+  for (const event of events) hud.log(...MOISTURE_NEWS[event]);
+  if (moisture.state.drowning) drownTick(deltaTime);
+}
+
+function drownTick(deltaTime) {
+  const damage = progression.maxHealth() * DROWNING_HEALTH_SHARE_PER_SECOND * deltaTime;
+  progression.state.health -= damage;
+  player.drownedDamage = (player.drownedDamage || 0) + damage;
+  player.drownFloatIn = (player.drownFloatIn || 0) - deltaTime;
+  if (player.drownFloatIn <= 0) {
+    player.drownFloatIn = 1;
+    floatAt(player.x, player.y + 2.4, player.z, `−${Math.round(player.drownedDamage)} 🫧`, 'taken');
+    player.drownedDamage = 0;
+    hud.flashHurt();
+  }
+  if (progression.state.health <= 0) {
+    hud.log('combat', '🫧 You drowned');
+    die();
+  }
+}
 
 function headwindFactor() {
   const against = -(Math.sin(player.heading) * weather.state.windX + Math.cos(player.heading) * weather.state.windZ);
@@ -1192,7 +1236,7 @@ let startingOver = false;
 function persist() {
   if (isScreenshotMode || startingOver) return;
   noteDiscoveries();
-  Object.assign(save, { fog: fog.serialize(), x: player.x, z: player.z, heading: player.heading, nodes: resources.serialize(), wetness: player.wetness, wetHeight: player.wetHeight, gear: gear.serialize(), progression: progression.serialize(), remains: remains.serialize(), looters: serializeLooters(enemies.list), home: home.serialize(), storage, cameraDistances: { surface: cameraDistance }, helpers: helpers.serialize(), rack: rack.serialize(), wellFedSeconds: Math.max(0, (player.wellFedUntil || 0) - simulationTime), restedSeconds: Math.max(0, (player.restedUntil || 0) - simulationTime), softSeconds: Math.max(0, (player.softUntil || 0) - simulationTime), moltSeconds: Math.max(0, player.moltTimer || 0), moltKind: player.moltKind || null });
+  Object.assign(save, { fog: fog.serialize(), x: player.x, z: player.z, heading: player.heading, nodes: resources.serialize(), wetness: player.wetness, wetHeight: player.wetHeight, gear: gear.serialize(), progression: progression.serialize(), remains: remains.serialize(), looters: serializeLooters(enemies.list), home: home.serialize(), storage, cameraDistances: { surface: cameraDistance }, helpers: helpers.serialize(), rack: rack.serialize(), wellFedSeconds: Math.max(0, (player.wellFedUntil || 0) - simulationTime), restedSeconds: Math.max(0, (player.restedUntil || 0) - simulationTime), moisture: moisture.serialize(), softSeconds: Math.max(0, (player.softUntil || 0) - simulationTime), moltSeconds: Math.max(0, player.moltTimer || 0), moltKind: player.moltKind || null });
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(save));
   } catch {
@@ -2133,6 +2177,7 @@ function finishDeath() {
   applyWornLook();
   hermit.resetPose();
   progression.state.health = progression.maxHealth();
+  moisture.refill();
   player.lastCombatTime = -100;
   const spot = wakeSpot();
   Object.assign(player, { x: spot.x, z: spot.z, y: world.heightAt(spot.x, spot.z), speed: 0 });
@@ -2206,7 +2251,7 @@ function updatePlayer(deltaTime) {
   }
   const waterDepth = world.waterLevelAt(player.x, player.z, tideState.seaLevel) - player.y;
   const inkSlow = simulationTime < (player.inkedUntil || 0) ? player.inkSpeedFactor : 1;
-  const topSpeed = (waterDepth > 0.7 ? WADE_SPEED : WALK_SPEED) * playerStats().speedFactor * inkSlow * (isRested() ? RESTED_SPEED_FACTOR : 1) * headwindFactor();
+  const topSpeed = (waterDepth > 0.7 ? WADE_SPEED : WALK_SPEED) * playerStats().speedFactor * inkSlow * (isRested() ? RESTED_SPEED_FACTOR : 1) * headwindFactor() * moisture.speedFactor();
   let targetSpeed = 0;
   const steering = keyboardDirection();
   const combatTarget = player.combatTarget && enemies.alive(player.combatTarget) ? player.combatTarget : null;
@@ -2357,6 +2402,7 @@ function updateHealth(deltaTime) {
     if (progression.state.health >= progression.maxHealth() && player.sleptSeconds >= SLEEP_MIN_SECONDS_FOR_REST) wakeUp(true);
     return;
   }
+  if (moisture.state.drowning) return;
   const fed = isWellFed();
   const regenFactor = (fed ? WELL_FED_REGEN_FACTOR : 1) * (isRested() ? RESTED_REGEN_FACTOR : 1);
   if (fed || simulationTime - player.lastCombatTime > HEALTH_REGEN_DELAY_SECONDS) progression.state.health = Math.min(progression.maxHealth(), progression.state.health + HEALTH_REGEN_PER_SECOND * regenFactor * deltaTime);
@@ -2409,6 +2455,7 @@ function simulate(deltaTime) {
   helpers.update(deltaTime, simulationTime);
   updateHealth(deltaTime);
   updateBodyWetness(deltaTime);
+  updateMoisture(deltaTime);
   noticeReef();
   noticeCamp();
   noticeHold();
@@ -2571,8 +2618,8 @@ function renderScene() {
   rain.update(simulationTime, weather.state.rain, cameraFocus, { x: weather.state.windX, z: weather.state.windZ, strength: weather.state.wind });
   campProps.update(simulationTime);
   holdProps.update(simulationTime);
-  const buffs = [isMolting() ? `Molting · ${Math.ceil(player.moltTimer)} s` : null, isSoft() ? `Soft skin · 🛡 −50% · ${Math.ceil(player.softUntil - simulationTime)} s` : null, isWellFed() ? `Well fed · ${Math.ceil(player.wellFedUntil - simulationTime)} s` : null, simulationTime < (player.inkedUntil || 0) ? `Inked · ${Math.ceil(player.inkedUntil - simulationTime)} s` : null, isRested() ? `Rested · ${Math.ceil((player.restedUntil - simulationTime) / 60)} min` : null].filter(Boolean);
-  hud.setBuff(buffs.length ? buffs.join('  ') : null);
+  const buffs = [isMolting() ? `Molting · ${Math.ceil(player.moltTimer)} s` : null, isSoft() ? `Soft skin · 🛡 −50% · ${Math.ceil(player.softUntil - simulationTime)} s` : null, isWellFed() ? `Well fed · ${Math.ceil(player.wellFedUntil - simulationTime)} s` : null, simulationTime < (player.inkedUntil || 0) ? `Inked · ${Math.ceil(player.inkedUntil - simulationTime)} s` : null, isRested() ? `Rested · ${Math.ceil((player.restedUntil - simulationTime) / 60)} min` : null, moisture.state.driedOut ? 'Dried out · 🐌 −35% speed' : null, moisture.state.drowning ? '🫧 Drowning · −HP' : null].filter(Boolean);
+  hud.setBuff(buffs.length ? buffs.join('  ') : null, moisture.state.drowning);
   if (rackPanel.isOpen && !rackPanel.isPressed && Math.floor(simulationTime) !== Math.floor(simulationTime - 1 / 60)) rackPanel.render();
   if (helpersPanel.isOpen && Math.floor(simulationTime * 2) !== Math.floor((simulationTime - 1 / 60) * 2)) helpersPanel.refresh();
   spotFeedback.visible = spotFeedback.visible && simulationTime < spotFeedbackUntil;
@@ -2581,6 +2628,7 @@ function renderScene() {
   fadeHudOverCreatures();
   remains.update(simulationTime, camera);
   hud.setVitals(progression.state.level, progression.state.health, progression.maxHealth(), progression.state.experience, progression.experienceToNext());
+  hud.setMoisture(moisture.state.water / moisture.state.waterCapacity, moisture.state.air / AIR_SECONDS, { driedOut: moisture.state.driedOut, drowning: moisture.state.drowning });
   const farZoomShare = THREE.MathUtils.smoothstep(cameraDistance, ...FAR_ZOOM_RING_DISTANCES);
   playerRing.position.set(player.x, player.y + 0.15, player.z);
   playerRing.scale.setScalar(1 + farZoomShare * 0.9);
@@ -3065,7 +3113,7 @@ function placePlayerNear(x, z) {
 window.__debug = {
   props, life, hud, setShowPerformance, openStation, addBoardOrder, moveBoardOrder, removeBoardOrder, boardView, giveSatchel, boardOrders, processPanel, boardPanel, simulate, simulationTime: () => simulationTime, player, world, resources, navigation, save, tideState, camera, renderer, scene, pipeline, performanceMonitor, quality, qualityName,
   tracks, ripples, hermit, gear, hitPlayer, strike, workshop, workbenchPanel, salvageItem, startMovingStructure, dismantleStructure, moveStructureTo, isRecipeDiscovered, placement, cancelPlacement, previewPlacement, placementProblemAt, backpack, openBackpack, buildWorkshop, craftItem, wearItem, unequipItem, walkToWorkshop, setDestination, setPaused, handleTap, renderScene, updateCamera, seaLevelAt,
-  audio, isAudioUnlocked: () => audioUnlocked, progression, statusPanel, difficultyOf, experienceForKill, enemies, remains, engage, die, recoverRemains, playerStats, randomSource, upgradeTools, refineItem, modifyItem, startMolt, finishMolt, isMolting, isSoft, moltPanel, rack, rackPanel, eatKelp, useConsumable, craftSupply, assignQuickSlot, quickSlots, isWellFed, walkToRack, helpers, helpersPanel, equipHelper, openMap, startSleeping, wakeUp, isRested, mapView, fog, chooseStation, rescueHelperAt, walkToStranded, home, isHome, weather, lightning, lightningStrike, floodStations, repairStation, isSheltered, storage, storagePanel, buildPanel, getCameraDistance: () => cameraDistance, buildStation, buildAtDefaultSpot, stationBuildProblem, colonyStage, walkToStation, wakeSpot, persist, startOver,
+  audio, isAudioUnlocked: () => audioUnlocked, progression, statusPanel, difficultyOf, experienceForKill, enemies, remains, engage, die, recoverRemains, playerStats, randomSource, upgradeTools, refineItem, modifyItem, startMolt, finishMolt, isMolting, isSoft, moltPanel, rack, rackPanel, eatKelp, useConsumable, craftSupply, assignQuickSlot, quickSlots, isWellFed, walkToRack, helpers, helpersPanel, equipHelper, openMap, startSleeping, wakeUp, isRested, mapView, fog, chooseStation, rescueHelperAt, walkToStranded, home, isHome, weather, lightning, lightningStrike, floodStations, repairStation, isSheltered, moisture, isNightAt, storage, storagePanel, buildPanel, getCameraDistance: () => cameraDistance, buildStation, buildAtDefaultSpot, stationBuildProblem, colonyStage, walkToStation, wakeSpot, persist, startOver,
   refreshHud,
   goHome: () => placePlayerNear(YARD.x - 1, YARD.z + 5),
   leaveHome: () => placePlayerNear(YARD.x - 30, YARD.z),

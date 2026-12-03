@@ -83,6 +83,8 @@ const MANTIS_SINK_SHARE = 0.12;
 const FLASH_STRENGTH = 0.3;
 const GULL_CIRCLE_RADIUS = 16;
 const GULL_CIRCLE_ALTITUDE = 30;
+const GULL_SLEEP_TILT = 0.32;
+const GULL_SLEEP_SINK = 0.9;
 const GULL_FLIGHT_SPEED = 16;
 const GULL_LANDING_OFFSET = 6;
 const CREATURE_SCALE = { sandHopper: 1, shoreCrab: 1, gull: 1 };
@@ -310,7 +312,7 @@ function createGullModel(scene, quality) {
   return { root, torso, wings, shadow, materials: [material, wingMaterial] };
 }
 
-export function createEnemies({ scene, world, navigation, quality, spawnTable, labelParent, onAttackPlayer, onKilled, onAlert = () => {}, onSound = () => {}, onInk = () => {}, onDodge = () => {}, onWarn = () => {}, bossAwake = () => true, bossReturnText = () => null, safeZone = null }) {
+export function createEnemies({ scene, world, navigation, quality, spawnTable, labelParent, onAttackPlayer, onKilled, onAlert = () => {}, onSound = () => {}, onInk = () => {}, onDodge = () => {}, onWarn = () => {}, bossAwake = () => true, bossReturnText = () => null, safeZone = null, isNight = () => false }) {
   const insideSafeZone = (x, z, margin = 0) => Boolean(safeZone) && Math.hypot(x - safeZone.x, z - safeZone.z) < safeZone.radius + margin;
   const hopperMaterial = applySeaside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }), { chromaticCaustics: quality.chromaticCaustics, wetDarkening: 0.6, wetRoughness: 0.1, instanceFlash: true });
   const crabMaterial = applySeaside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38 }), { chromaticCaustics: quality.chromaticCaustics, wetDarkening: 0.6, wetRoughness: 0.1, instanceFlash: true });
@@ -842,6 +844,11 @@ export function createEnemies({ scene, world, navigation, quality, spawnTable, l
     const definition = enemy.definition;
     const territory = enemy.entry.territory;
     const playerInside = player.alive && time > calmUntil && territory(player.x, player.z);
+    if (enemy.state === 'circling' && isNight() && !enemy.provoked) {
+      roost(enemy, deltaTime);
+      return;
+    }
+    enemy.asleep = false;
     if (enemy.state === 'circling') {
       enemy.circleAngle += deltaTime * 0.32;
       const targetX = enemy.home.x + Math.cos(enemy.circleAngle) * GULL_CIRCLE_RADIUS;
@@ -896,6 +903,21 @@ export function createEnemies({ scene, world, navigation, quality, spawnTable, l
         enemy.circleAngle = Math.atan2(enemy.z - enemy.home.z, enemy.x - enemy.home.x);
       }
     }
+    enemy.y = world.heightAt(enemy.x, enemy.z);
+  }
+
+  function roost(enemy, deltaTime) {
+    const offsetX = enemy.home.x - enemy.x;
+    const offsetZ = enemy.home.z - enemy.z;
+    const distance = Math.hypot(offsetX, offsetZ);
+    if (distance > 0.05) {
+      const stride = Math.min(distance, GULL_FLIGHT_SPEED * 0.5 * deltaTime);
+      enemy.x += (offsetX / distance) * stride;
+      enemy.z += (offsetZ / distance) * stride;
+      if (distance > 1) turnToward(enemy, Math.atan2(offsetX, offsetZ), deltaTime, 2);
+    }
+    enemy.altitude = Math.max(0, Math.min(enemy.altitude - deltaTime * 6, distance * 1.2));
+    enemy.asleep = enemy.altitude < 0.05 && distance < 0.5;
     enemy.y = world.heightAt(enemy.x, enemy.z);
   }
 
@@ -1418,16 +1440,17 @@ export function createEnemies({ scene, world, navigation, quality, spawnTable, l
     torso.rotation.x = leaning + Math.sin(enemy.strike * Math.PI * 0.5) * 0.85 - windup * 0.35 + flying * 0.1 - startle * 0.3;
     torso.position.z = Math.sin(enemy.strike * Math.PI) * 1.4;
     for (const material of enemy.model.materials) material.emissive.setRGB(0.55 * enemy.hurt * enemy.hurt, 0.16 * enemy.hurt * enemy.hurt, 0.04 * enemy.hurt * enemy.hurt);
-    const flap = Math.sin(time * (enemy.state === 'circling' ? 2.2 : 7)) * (enemy.state === 'circling' ? 0.18 : 0.55);
+    const flap = enemy.asleep ? 0 : Math.sin(time * (enemy.state === 'circling' ? 2.2 : 7)) * (enemy.state === 'circling' ? 0.18 : 0.55);
     if (enemy.creature) {
       const { object } = enemy.creature;
       object.visible = root.visible;
       object.position.copy(root.position);
-      object.rotation.set(torso.rotation.x * 0.5, enemy.heading, fall * 1.45);
+      object.rotation.set(torso.rotation.x * 0.5 + (enemy.asleep ? GULL_SLEEP_TILT : 0), enemy.heading, fall * 1.45);
       object.translateZ(torso.position.z);
+      if (enemy.asleep) object.position.y -= GULL_SLEEP_SINK;
       object.scale.setScalar(CREATURE_SCALE.gull);
       enemy.creature.setFlash(enemy.hurt);
-      enemy.creature.pose({ flying, flap: flap * 1.4, strike: Math.sin(enemy.strike * Math.PI * 0.5), windup, time });
+      enemy.creature.pose({ flying, flap: flap * 1.4, strike: Math.sin(enemy.strike * Math.PI * 0.5), windup, time, sleep: enemy.asleep ? 1 : 0 });
     }
     for (const wing of wings) {
       wing.pivot.visible = flying > 0.05;
@@ -1481,7 +1504,7 @@ export function createEnemies({ scene, world, navigation, quality, spawnTable, l
           if (difficulty) enemy.bar.name.classList.add(difficulty);
           enemy.bar.difficulty = difficulty;
         }
-        const nameText = restText || labelOf(enemy);
+        const nameText = restText || (enemy.asleep ? `${labelOf(enemy)} · asleep zZ` : labelOf(enemy));
         if (enemy.bar.name.textContent !== nameText) {
           enemy.bar.name.textContent = nameText;
           enemy.bar.halfWidth = 0;

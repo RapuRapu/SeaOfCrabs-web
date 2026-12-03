@@ -39,6 +39,7 @@ window.__reef = (() => {
   }
   function fight(kind, level, shell, shellInvestment, claws, clawInvestment, fed) {
     const enemy = setup(kind, level, shell, shellInvestment, claws, clawInvestment, fed);
+    d.moisture.refill();
     d.engage(enemy);
     const seconds = step(300, () => enemy.state === 'dying' || enemy.state === 'dead' || d.remains.list.length > 0);
     const won = enemy.state === 'dying' || enemy.state === 'dead';

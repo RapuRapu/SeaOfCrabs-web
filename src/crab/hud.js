@@ -71,6 +71,22 @@ export function createHud(activeQualityName) {
   const healthText = element('div', 'health-text', healthTrack);
   const experienceTrack = element('div', 'experience-track', bars);
   const experienceFill = element('div', 'experience-fill', experienceTrack);
+  const meterColumn = element('div', 'moisture-meters', root);
+  const meters = Object.fromEntries(['water', 'air'].map((kind) => {
+    const row = element('div', `moisture-meter ${kind} hidden`, meterColumn);
+    element('span', 'moisture-icon', row, kind === 'water' ? '💧' : '🫧');
+    const track = element('div', 'moisture-track', row);
+    return [kind, { row, fill: element('div', 'moisture-fill', track), shown: false }];
+  }));
+  const showMeter = (meter, share, alarm) => {
+    const shown = share < 0.995;
+    if (shown !== meter.shown) {
+      meter.shown = shown;
+      meter.row.classList.toggle('hidden', !shown);
+    }
+    meter.fill.style.width = `${Math.max(0, Math.min(1, share)) * 100}%`;
+    meter.row.classList.toggle('alarm', alarm);
+  };
   const buffChip = element('div', 'buff-chip hidden', root);
   const hurtFlash = element('div', 'hurt-flash', root);
   const deathFade = element('div', 'death-fade', root);
@@ -258,8 +274,9 @@ export function createHud(activeQualityName) {
       void bagButton.offsetWidth;
       bagButton.classList.add('bump');
     },
-    setBuff(text) {
+    setBuff(text, danger = false) {
       buffChip.classList.toggle('hidden', !text);
+      buffChip.classList.toggle('danger', danger);
       if (text && buffChip.textContent !== text) buffChip.textContent = text;
     },
     setClock(time, icon) {
@@ -277,6 +294,10 @@ export function createHud(activeQualityName) {
       const healthLabel = `${Math.ceil(Math.max(0, health))}/${maxHealth}`;
       if (healthText.textContent !== healthLabel) healthText.textContent = healthLabel;
       experienceFill.style.width = experienceToNext ? `${(experience / experienceToNext) * 100}%` : '100%';
+    },
+    setMoisture(waterShare, airShare, { driedOut, drowning }) {
+      showMeter(meters.water, waterShare, driedOut || waterShare < 0.25);
+      showMeter(meters.air, airShare, drowning || airShare < 0.25);
     },
     floatText(x, y, text, kind) {
       const label = element('div', `float-text ${kind}`, floatLayer, text);

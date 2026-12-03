@@ -11,6 +11,7 @@ const DAY_ENVIRONMENT = 0.55;
 const NIGHT_ENVIRONMENT = 0.06;
 const TWILIGHT_ENVIRONMENT = 0.12;
 const MOON_ENVIRONMENT = 0.07;
+const NIGHT_DAYLIGHT = 0.05;
 
 const SUN_DAY = new THREE.Color(1.0, 0.86, 0.66);
 const SUN_GOLDEN = new THREE.Color(1.0, 0.5, 0.24);
@@ -33,6 +34,11 @@ export const dayStartTime = (fraction) => fraction * DAY_SECONDS - DAY_START_OFF
 function skyDirection(hourAngle, target) {
   return target.set(-Math.sin(hourAngle), Math.cos(LATITUDE) * Math.cos(hourAngle), Math.sin(LATITUDE) * Math.cos(hourAngle)).normalize();
 }
+
+const sunScratch = new THREE.Vector3();
+export const sunElevationAt = (worldTime) => skyDirection((dayFraction(worldTime) - 0.5) * Math.PI * 2, sunScratch).y;
+export const daylightAt = (worldTime) => THREE.MathUtils.smoothstep(sunElevationAt(worldTime), -0.06, 0.22);
+export const isNightAt = (worldTime) => daylightAt(worldTime) < NIGHT_DAYLIGHT;
 
 export function clockText(worldTime) {
   const minutes = Math.floor(dayFraction(worldTime) * 24 * 60);
@@ -87,7 +93,7 @@ export function createDaylight(lighting, lightLevel) {
       sunElevation,
       moonLight,
       daylight,
-      isNight: daylight < 0.05,
+      isNight: daylight < NIGHT_DAYLIGHT,
       environmentIntensity: (DAY_ENVIRONMENT * daylight * (1 + cloud * 1.1) * (1 - rain * 0.55) + NIGHT_ENVIRONMENT * dusk + MOON_ENVIRONMENT * moonLight * (1 - cloud) + TWILIGHT_ENVIRONMENT * twilight) + flash * 0.7,
     });
     return state;
