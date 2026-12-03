@@ -1153,7 +1153,7 @@ function lightningStrike() {
   const distance = Math.hypot(target.x - player.x, target.z - player.z);
   const thunderDelay = visible ? 0 : distance / THUNDER_UNITS_PER_SECOND;
   const thunderSound = visible || distance < THUNDER_NEAR_DISTANCE ? 'thunderNear' : distance < THUNDER_MID_DISTANCE ? 'thunderMid' : 'thunderFar';
-  if (audioUnlocked) audio.play(thunderSound, { at: audio.now() + thunderDelay, volume: thunderSound === 'thunderNear' ? 1.6 : 1.3 });
+  if (audioUnlocked) audio.play(thunderSound, { at: audio.now() + thunderDelay, volume: thunderSound === 'thunderNear' ? (hitsCrab ? 2.4 : 2) : 1.3 });
   if (visible) cameraShake.strength = Math.max(cameraShake.strength, THREE.MathUtils.clamp(1 - distance / LIGHTNING_SHAKE_FADE_DISTANCE, 0.35, 1));
   if (hitsCrab || (player.alive && distance < LIGHTNING_REACH)) {
     const damage = Math.ceil(progression.maxHealth() * LIGHTNING_CRAB_DAMAGE_SHARE);

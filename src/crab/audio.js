@@ -12,12 +12,13 @@ import thunderDistantBed from './sounds/thunderDistantBed.mp3';
 
 const SILENT = 0.0001;
 const NOISE_SECONDS = 4;
-const CLIP_RATE_VARIATION = 0.08;
+const CLIP_RATE_VARIATION = 0.05;
 const THUNDER_BED_LOOP_START = 0.25;
 const THUNDER_BED_LOOP_SECONDS = 45;
 const THUNDER_BED_LEVEL = 0.22;
-const THUNDER_DUCK_LEVEL = 0.3;
-const THUNDER_DUCK_HOLD_SECONDS = 0.8;
+const THUNDER_DUCK_LEVEL = 0.15;
+const THUNDER_DUCK_HOLD_SECONDS = 1.5;
+const IMPACT_LIMITER = { threshold: -4, knee: 0, ratio: 20, attack: 0.001, release: 0.25 };
 const THUNDER_CLIP_FILES = {
   strike: [thunderStrike1, thunderStrike2, thunderStrike3],
   mid: [thunderRumbleBig, thunderStrike1, thunderStrike2, thunderStrike3],
@@ -109,7 +110,16 @@ export function createAudio({ context = null } = {}) {
     ambienceBus.gain.value = volumes.effects;
     const ambienceDuck = audio.createGain();
     ambienceBus.connect(ambienceDuck).connect(underwaterFilter);
-    nodes = { master, underwaterFilter, reverb, effects, musicBus, ambienceBus, musicDuck, ambienceDuck };
+    const impactLimiter = audio.createDynamicsCompressor();
+    Object.entries(IMPACT_LIMITER).forEach(([name, value]) => { impactLimiter[name].value = value; });
+    impactLimiter.connect(audio.destination);
+    const impact = audio.createGain();
+    impact.gain.value = volumes.effects;
+    impact.connect(impactLimiter);
+    const impactSend = audio.createGain();
+    impactSend.gain.value = 0.18;
+    impact.connect(impactSend).connect(reverb);
+    nodes = { master, underwaterFilter, reverb, effects, impact, musicBus, ambienceBus, musicDuck, ambienceDuck };
     decodeClips();
     return audio;
   }
@@ -306,7 +316,7 @@ export function createAudio({ context = null } = {}) {
       return Math.max(
         noise(at, 0.25, out, { type: 'highpass', frequency: 2600, peak: 0.6, attack: 0.001 }),
         noise(at + 0.01, 0.7, out, { type: 'bandpass', frequency: 1600, endFrequency: 400, q: 0.7, peak: 0.45, attack: 0.003 }),
-        playClip('strike', at, out, {}),
+        playClip('strike', at, out, { rate: 0.96 }),
       );
     },
     thunderMid: (at, out) => playClip('mid', at, out, { rate: 0.9, lowpass: 1100, level: 0.85, reverbSend: 0.25 }),
@@ -357,6 +367,7 @@ export function createAudio({ context = null } = {}) {
   };
   Object.assign(SOUNDS, { gatherKelp: SOUNDS.gatherSeaLettuce, gatherPebbles: SOUNDS.gatherShellBits, gatherSand: SOUNDS.gatherShellBits, gatherClay: SOUNDS.gatherDriftwood });
 
+  const IMPACT_SOUNDS = new Set(['thunderNear']);
   const PRIORITY_SOUNDS = new Set(['thunderFar', 'thunderMid', 'thunderNear', 'levelUp', 'death', 'recoverRemains', 'craft', 'alert', 'enchantSuccess', 'enchantBreak']);
 
   function play(name, { at = null, distance = 0, volume = 1 } = {}) {
@@ -369,7 +380,7 @@ export function createAudio({ context = null } = {}) {
     if (loudness <= 0.01) return false;
     const output = audio.createGain();
     output.gain.value = loudness;
-    output.connect(nodes.effects);
+    output.connect(IMPACT_SOUNDS.has(name) ? nodes.impact : nodes.effects);
     const end = SOUNDS[name](at ?? now + 0.01, output);
     voiceEnds.push(end);
     voiceEnds.sort((first, second) => first - second);
@@ -547,6 +558,7 @@ export function createAudio({ context = null } = {}) {
     if (!nodes) return;
     nodes.musicBus.gain.setTargetAtTime(musicVolume, audio.currentTime, 0.05);
     nodes.effects.gain.setTargetAtTime(effectsVolume, audio.currentTime, 0.05);
+    nodes.impact.gain.setTargetAtTime(effectsVolume, audio.currentTime, 0.05);
     nodes.ambienceBus.gain.setTargetAtTime(effectsVolume, audio.currentTime, 0.05);
   }
 
