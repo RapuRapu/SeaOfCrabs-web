@@ -1032,6 +1032,10 @@ const LIGHTNING_TARGET_SEARCH = 10;
 const LIGHTNING_IN_VIEW_SHARE = 0.6;
 const THUNDER_UNITS_PER_SECOND = 28;
 const THUNDER_NEAR_DISTANCE = 22;
+const LIGHTNING_SHAKE_FADE_DISTANCE = 45;
+const CAMERA_SHAKE_ANGLE = 0.018;
+const CAMERA_SHAKE_DECAY_PER_SECOND = 2.2;
+const cameraShake = { strength: 0, time: 0 };
 const THUNDER_MID_DISTANCE = 45;
 const SHELTER_REACH = 4.5;
 const FLOOD_CHECK_SECONDS = 1;
@@ -1135,9 +1139,11 @@ function tallestNear(x, z) {
 function lightningStrike() {
   const hitsCrab = player.alive && !isMolting() && !isSheltered() && Math.random() < LIGHTNING_CRAB_CHANCE;
   let target;
+  let visible = hitsCrab;
   if (hitsCrab) target = { x: player.x, z: player.z, height: 0, station: null };
   else {
     const inView = Math.random() < LIGHTNING_IN_VIEW_SHARE;
+    visible = inView;
     const offsetX = (Math.random() - 0.5) * (inView ? 36 : 140);
     const offsetZ = inView ? Math.random() * 18 : (Math.random() - 0.5) * 140;
     target = tallestNear(player.x + offsetX, player.z + offsetZ);
@@ -1145,9 +1151,10 @@ function lightningStrike() {
   const groundY = world.heightAt(target.x, target.z) + target.height;
   lightning.strike(new THREE.Vector3(target.x, groundY, target.z), camera);
   const distance = Math.hypot(target.x - player.x, target.z - player.z);
-  const thunderDelay = distance / THUNDER_UNITS_PER_SECOND;
-  const thunderSound = distance < THUNDER_NEAR_DISTANCE ? 'thunderNear' : distance < THUNDER_MID_DISTANCE ? 'thunderMid' : 'thunderFar';
-  if (audioUnlocked) audio.play(thunderSound, { at: audio.now() + thunderDelay, volume: 1.3 });
+  const thunderDelay = visible ? 0 : distance / THUNDER_UNITS_PER_SECOND;
+  const thunderSound = visible || distance < THUNDER_NEAR_DISTANCE ? 'thunderNear' : distance < THUNDER_MID_DISTANCE ? 'thunderMid' : 'thunderFar';
+  if (audioUnlocked) audio.play(thunderSound, { at: audio.now() + thunderDelay, volume: thunderSound === 'thunderNear' ? 1.6 : 1.3 });
+  if (visible) cameraShake.strength = Math.max(cameraShake.strength, THREE.MathUtils.clamp(1 - distance / LIGHTNING_SHAKE_FADE_DISTANCE, 0.35, 1));
   if (hitsCrab || (player.alive && distance < LIGHTNING_REACH)) {
     const damage = Math.ceil(progression.maxHealth() * LIGHTNING_CRAB_DAMAGE_SHARE);
     progression.state.health -= damage;
@@ -2499,6 +2506,14 @@ function updateCamera(deltaTime, snap) {
   const minimumHeight = world.heightAt(camera.position.x, camera.position.z) + 2;
   if (camera.position.y < minimumHeight) camera.position.y = minimumHeight;
   camera.lookAt(cameraFocus);
+  if (cameraShake.strength > 0.001) {
+    cameraShake.time += deltaTime;
+    const angle = CAMERA_SHAKE_ANGLE * cameraShake.strength * cameraShake.strength;
+    camera.rotateX(angle * Math.sin(cameraShake.time * 53));
+    camera.rotateY(angle * Math.sin(cameraShake.time * 41 + 1.3));
+    camera.rotateZ(angle * 0.6 * Math.sin(cameraShake.time * 37 + 2.1));
+    cameraShake.strength *= Math.exp(-CAMERA_SHAKE_DECAY_PER_SECOND * deltaTime);
+  }
   camera.updateMatrixWorld();
   world.terrain.follow(cameraFocus.x, cameraFocus.z);
   water.follow(cameraFocus.x, cameraFocus.z);

@@ -16,6 +16,8 @@ const CLIP_RATE_VARIATION = 0.08;
 const THUNDER_BED_LOOP_START = 0.25;
 const THUNDER_BED_LOOP_SECONDS = 45;
 const THUNDER_BED_LEVEL = 0.22;
+const THUNDER_DUCK_LEVEL = 0.3;
+const THUNDER_DUCK_HOLD_SECONDS = 0.8;
 const THUNDER_CLIP_FILES = {
   strike: [thunderStrike1, thunderStrike2, thunderStrike3],
   mid: [thunderRumbleBig, thunderStrike1, thunderStrike2, thunderStrike3],
@@ -98,14 +100,16 @@ export function createAudio({ context = null } = {}) {
     effects.connect(effectsSend).connect(reverb);
     const musicBus = audio.createGain();
     musicBus.gain.value = volumes.music;
-    musicBus.connect(master);
+    const musicDuck = audio.createGain();
+    musicBus.connect(musicDuck).connect(master);
     const musicSend = audio.createGain();
     musicSend.gain.value = 0.55;
     musicBus.connect(musicSend).connect(reverb);
     const ambienceBus = audio.createGain();
     ambienceBus.gain.value = volumes.effects;
-    ambienceBus.connect(underwaterFilter);
-    nodes = { master, underwaterFilter, reverb, effects, musicBus, ambienceBus };
+    const ambienceDuck = audio.createGain();
+    ambienceBus.connect(ambienceDuck).connect(underwaterFilter);
+    nodes = { master, underwaterFilter, reverb, effects, musicBus, ambienceBus, musicDuck, ambienceDuck };
     decodeClips();
     return audio;
   }
@@ -134,6 +138,15 @@ export function createAudio({ context = null } = {}) {
       decodedClips[group] = (await Promise.all(files.map(decodeOne))).filter(Boolean);
     }));
     return clipsReady;
+  }
+
+  function duckBackground(at) {
+    for (const duck of [nodes.musicDuck.gain, nodes.ambienceDuck.gain]) {
+      duck.cancelScheduledValues(at);
+      duck.setValueAtTime(1, at);
+      duck.linearRampToValueAtTime(THUNDER_DUCK_LEVEL, at + 0.03);
+      duck.setTargetAtTime(1, at + THUNDER_DUCK_HOLD_SECONDS, 0.9);
+    }
   }
 
   function playClip(group, at, destination, { rate = 1, lowpass = 0, level = 1, reverbSend = 0 }) {
@@ -288,7 +301,14 @@ export function createAudio({ context = null } = {}) {
       for (let flap = 0; flap < 4; flap++) end = Math.max(end, noise(at + flap * 0.14, 0.12, out, { type: 'lowpass', frequency: 900, endFrequency: 300, peak: 0.32, attack: 0.02 }));
       return end;
     },
-    thunderNear: (at, out) => playClip('strike', at, out, {}),
+    thunderNear: (at, out) => {
+      duckBackground(at);
+      return Math.max(
+        noise(at, 0.25, out, { type: 'highpass', frequency: 2600, peak: 0.6, attack: 0.001 }),
+        noise(at + 0.01, 0.7, out, { type: 'bandpass', frequency: 1600, endFrequency: 400, q: 0.7, peak: 0.45, attack: 0.003 }),
+        playClip('strike', at, out, {}),
+      );
+    },
     thunderMid: (at, out) => playClip('mid', at, out, { rate: 0.9, lowpass: 1100, level: 0.85, reverbSend: 0.25 }),
     thunderFar: (at, out) => playClip('far', at, out, { rate: 0.95, lowpass: 1400, level: 0.7, reverbSend: 0.4 }),
     fishPlop: (at, out) => Math.max(tone(at, 0.08, out, { frequency: 1100 * variation(0.2), endFrequency: 260, peak: 0.22 }), noise(at, 0.05, out, { frequency: 1800, q: 1, peak: 0.05 })),
