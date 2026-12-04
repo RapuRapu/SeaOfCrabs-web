@@ -71,7 +71,8 @@ export function createHud(activeQualityName) {
   const healthText = element('div', 'health-text', healthTrack);
   const experienceTrack = element('div', 'experience-track', bars);
   const experienceFill = element('div', 'experience-fill', experienceTrack);
-  const meterColumn = element('div', 'moisture-meters', root);
+  const statusColumn = element('div', 'status-column hud-fadeable', root);
+  const meterColumn = element('div', 'moisture-meters', statusColumn);
   const meters = Object.fromEntries(['water', 'air'].map((kind) => {
     const row = element('div', `moisture-meter ${kind} hidden`, meterColumn);
     element('span', 'moisture-icon', row, kind === 'water' ? '💧' : '🫧');
@@ -87,7 +88,7 @@ export function createHud(activeQualityName) {
     meter.fill.style.width = `${Math.max(0, Math.min(1, share)) * 100}%`;
     meter.row.classList.toggle('alarm', alarm);
   };
-  const buffChip = element('div', 'buff-chip hidden', root);
+  const buffChip = element('div', 'buff-chip hidden', statusColumn);
   const hurtFlash = element('div', 'hurt-flash', root);
   const deathFade = element('div', 'death-fade', root);
   const floatLayer = element('div', 'float-layer', root);

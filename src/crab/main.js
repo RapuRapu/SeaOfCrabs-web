@@ -1076,7 +1076,7 @@ function updateRestingPlace() {
 const SUN_BLOCKED_BY_CLOUD = 0.9;
 const moisture = createMoisture(save.moisture);
 const MOISTURE_NEWS = {
-  waterLow: ['notice', '💧 Your shell water is running low — find the sea, a pool or wet sand'],
+  waterLow: ['notice', '💧 Your shell water is running low — find the sea or a pool (wet sand stops the drying)'],
   driedOut: ['notice', '💧 Your gills are drying out — you move slower until you get wet'],
   waterRestored: ['progress', '💧 Shell water refilled — you move normally again'],
   airLow: ['notice', '🫧 Running out of air — head for shallower water'],

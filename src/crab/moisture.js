@@ -11,7 +11,6 @@ const SUN_DRYING_RATE = 0.75;
 const WIND_DRYING_SHARE = 0.5;
 const SHELTER_DRYING_FACTOR = 0.15;
 const WATER_REFILL_PER_SECOND = 30;
-const WET_SAND_REFILL_PER_SECOND = 2.5;
 const RAIN_REFILL_PER_SECOND = 4;
 const AIR_REFILL_PER_SECOND = 15;
 const LOW_SHARE = 0.25;
@@ -38,10 +37,9 @@ export function createMoisture(saved = null) {
     state.water = Math.min(state.water, state.waterCapacity);
     if (conditions.inWater) state.water += WATER_REFILL_PER_SECOND * deltaTime;
     else {
-      let gain = 0;
-      if (conditions.onWetSand) gain += WET_SAND_REFILL_PER_SECOND;
-      if (!conditions.sheltered) gain += RAIN_REFILL_PER_SECOND * conditions.rain;
-      state.water += gain > 0 ? gain * deltaTime : -dryingRate(conditions) * deltaTime;
+      const rainGain = conditions.sheltered ? 0 : RAIN_REFILL_PER_SECOND * conditions.rain;
+      if (rainGain > 0) state.water += rainGain * deltaTime;
+      else if (!conditions.onWetSand) state.water -= dryingRate(conditions) * deltaTime;
     }
     state.water = Math.max(0, Math.min(state.waterCapacity, state.water));
     const waterShare = state.water / state.waterCapacity;
