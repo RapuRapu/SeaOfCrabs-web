@@ -58,6 +58,25 @@ export const SHELLS = {
   },
 };
 
+export const GADGETS = {
+  kelpWrap: {
+    label: 'Kelp wrap',
+    icon: '🌿',
+    tier: 1,
+    role: 'Gadget',
+    cost: { kelp: 6, cord: 2 },
+    waterCapacityFactor: 1.8,
+    dryingFactor: 0.75,
+    description: 'Wet kelp keeps your gills moist on long walks over dry sand',
+  },
+};
+
+export const GEAR_CATEGORIES = ['shell', 'claws', 'gadget'];
+export const LIST_OF_CATEGORY = { shell: 'shells', claws: 'claws', gadget: 'gadgets' };
+export const definitionTable = (category) => (category === 'shell' ? SHELLS : category === 'gadget' ? GADGETS : CLAWS);
+export const categoryOfKind = (kind) => (SHELLS[kind] ? 'shell' : GADGETS[kind] ? 'gadget' : 'claws');
+const NO_GADGET_EFFECT = { waterCapacityFactor: 1, dryingFactor: 1 };
+
 export const NAKED = {
   label: 'No shell',
   defense: 0,
@@ -214,6 +233,8 @@ function createEmptyGear() {
     wornShellId: 1,
     wornClawsId: 2,
     wornSmallId: null,
+    gadgets: [],
+    wornGadgetId: null,
     toolTier: 1,
   };
 }
@@ -222,13 +243,18 @@ export function createGear(saved) {
   const state = saved ? structuredClone(saved) : createEmptyGear();
   state.toolTier = state.toolTier || 1;
   if (state.wornSmallId === undefined) state.wornSmallId = null;
-  for (const item of [...state.shells, ...state.claws]) normalizeItem(item);
+  state.gadgets = state.gadgets || [];
+  if (state.wornGadgetId === undefined) state.wornGadgetId = null;
+  for (const item of [...state.shells, ...state.claws, ...state.gadgets]) normalizeItem(item);
+  const allItems = () => [...state.shells, ...state.claws, ...state.gadgets];
+  const wornGadget = () => (state.wornGadgetId ? state.gadgets.find((item) => item.id === state.wornGadgetId) || null : null);
+  const gadgetEffect = () => (wornGadget() ? GADGETS[wornGadget().kind] : NO_GADGET_EFFECT);
 
   const wornShell = () => state.shells.find((item) => item.id === state.wornShellId);
   const wornClaws = () => state.claws.find((item) => item.id === state.wornClawsId);
   const wornSmall = () => (state.wornSmallId ? state.claws.find((item) => item.id === state.wornSmallId) || null : null);
   const bareItem = () => state.claws.find((item) => !CLAWS[item.kind].cost);
-  const isWorn = (id) => id === state.wornShellId || id === state.wornClawsId || id === state.wornSmallId;
+  const isWorn = (id) => id === state.wornShellId || id === state.wornClawsId || id === state.wornSmallId || (id !== null && id === state.wornGadgetId);
   const heldIn = (hand) => {
     const item = hand === 'big' ? wornClaws() : wornSmall();
     return item && CLAWS[item.kind].cost ? item : null;
@@ -257,22 +283,23 @@ export function createGear(saved) {
   }
 
   function craft(category, kind, inventory) {
-    const definition = (category === 'shell' ? SHELLS : CLAWS)[kind];
+    const definition = definitionTable(category)[kind];
     if (!definition || !definition.cost || !canAfford(definition.cost, inventory)) return null;
     for (const [type, amount] of Object.entries(definition.cost)) inventory[type] -= amount;
-    const item = { id: state.nextId++, kind, quality: qualityForTools(definition, state.toolTier), isNew: true };
-    (category === 'shell' ? state.shells : state.claws).push(item);
+    const item = { id: state.nextId++, kind, quality: category === 'gadget' ? 'fine' : qualityForTools(definition, state.toolTier), isNew: true };
+    state[LIST_OF_CATEGORY[category]].push(item);
     return item;
   }
 
   function grant(category, kind, quality = 'fine') {
     const item = { id: state.nextId++, kind, quality, isNew: true };
-    (category === 'shell' ? state.shells : state.claws).push(item);
+    state[LIST_OF_CATEGORY[category]].push(item);
     return item;
   }
 
   function wear(id, hand = 'big', moltCount = Infinity) {
     if (state.shells.some((item) => item.id === id)) state.wornShellId = id;
+    else if (state.gadgets.some((item) => item.id === id)) state.wornGadgetId = id;
     else if (state.claws.some((item) => item.id === id)) return wearInHand(id, hand, moltCount);
     else return false;
     return true;
@@ -282,6 +309,11 @@ export function createGear(saved) {
     if (category === 'shell') {
       if (!state.wornShellId) return false;
       state.wornShellId = null;
+      return true;
+    }
+    if (category === 'gadget') {
+      if (!state.wornGadgetId) return false;
+      state.wornGadgetId = null;
       return true;
     }
     if (category === 'small') {
@@ -300,6 +332,8 @@ export function createGear(saved) {
     if (shell) return { category: 'shell', item: shell, definition: SHELLS[shell.kind] };
     const claws = state.claws.find((item) => item.id === id);
     if (claws) return { category: 'claws', item: claws, definition: CLAWS[claws.kind] };
+    const gadget = state.gadgets.find((item) => item.id === id);
+    if (gadget) return { category: 'gadget', item: gadget, definition: GADGETS[gadget.kind] };
     return null;
   }
 
@@ -308,7 +342,7 @@ export function createGear(saved) {
     if (!found || isWorn(id)) return null;
     const refund = salvageReturn(found.item.kind, found.definition);
     if (!refund) return null;
-    const list = found.category === 'shell' ? state.shells : state.claws;
+    const list = state[LIST_OF_CATEGORY[found.category]];
     list.splice(list.indexOf(found.item), 1);
     for (const [type, amount] of Object.entries(refund)) inventory[type] = (inventory[type] || 0) + amount;
     return refund;
@@ -404,8 +438,12 @@ export function createGear(saved) {
       wornShellId: state.wornShellId,
       wornClawsId: state.wornClawsId,
       wornSmallId: state.wornSmallId,
+      gadgets: state.gadgets,
+      wornGadgetId: state.wornGadgetId,
     };
     state.shells = [];
+    state.gadgets = [];
+    state.wornGadgetId = null;
     state.claws = state.claws.filter((item) => !CLAWS[item.kind].cost);
     state.wornShellId = null;
     state.wornClawsId = state.claws[0].id;
@@ -414,20 +452,23 @@ export function createGear(saved) {
   }
 
   function restore(dropped) {
-    for (const item of [...dropped.shells, ...dropped.claws]) normalizeItem(item);
+    const droppedGadgets = dropped.gadgets || [];
+    for (const item of [...dropped.shells, ...dropped.claws, ...droppedGadgets]) normalizeItem(item);
     state.shells.push(...dropped.shells);
     state.claws.push(...dropped.claws);
+    state.gadgets.push(...droppedGadgets);
+    if (!wornGadget() && droppedGadgets.some((item) => item.id === dropped.wornGadgetId)) state.wornGadgetId = dropped.wornGadgetId;
     if (!wornShell() && dropped.shells.some((item) => item.id === dropped.wornShellId)) state.wornShellId = dropped.wornShellId;
     if (!CLAWS[wornClaws().kind].cost && dropped.claws.some((item) => item.id === dropped.wornClawsId)) state.wornClawsId = dropped.wornClawsId;
     if (!state.wornSmallId && dropped.wornSmallId && dropped.claws.some((item) => item.id === dropped.wornSmallId)) state.wornSmallId = dropped.wornSmallId;
   }
 
   function hasNewItems() {
-    return [...state.shells, ...state.claws].some((item) => item.isNew);
+    return allItems().some((item) => item.isNew);
   }
 
   function markAllSeen() {
-    for (const item of [...state.shells, ...state.claws]) delete item.isNew;
+    for (const item of allItems()) delete item.isNew;
   }
 
   return {
@@ -453,6 +494,8 @@ export function createGear(saved) {
     wornShell,
     wornClaws,
     wornSmall,
+    wornGadget,
+    gadgetEffect,
     heldIn,
     isWorn,
     wearProblem,

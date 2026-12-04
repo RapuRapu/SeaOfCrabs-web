@@ -1,6 +1,6 @@
-import { SHELLS, CLAWS, QUALITIES, BINDINGS, REINFORCEMENTS, shellDefenseOf, clawAttackOf, shieldArmourOf, qualityFactor, sizeLabel } from './gear.js';
+import { definitionTable, QUALITIES, BINDINGS, REINFORCEMENTS, shellDefenseOf, clawAttackOf, shieldArmourOf, qualityFactor, sizeLabel } from './gear.js';
 
-export const definitionOf = (category, kind) => (category === 'shell' ? SHELLS : CLAWS)[kind];
+export const definitionOf = (category, kind) => definitionTable(category)[kind];
 
 const percentText = (value) => `${Math.round(value * 100)}%`;
 
@@ -17,7 +17,7 @@ export function tierBadge(definition) {
 }
 
 export function tierLine(category, definition) {
-  const role = category === 'shell' ? `${definition.role}${definition.size ? ` · size ${sizeLabel(definition.size)}` : ''}` : `${definition.shield ? 'Shield' : 'Claw weapon'} · weight ${definition.weight || 0}`;
+  const role = category === 'gadget' ? 'Gadget' : category === 'shell' ? `${definition.role}${definition.size ? ` · size ${sizeLabel(definition.size)}` : ''}` : `${definition.shield ? 'Shield' : 'Claw weapon'} · weight ${definition.weight || 0}`;
   return `${definition.trophy ? 'Boss trophy · ' : ''}Tier ${itemTier(definition)} · ${role}`;
 }
 
@@ -37,17 +37,27 @@ export function clawAttack(definition, item = {}) {
 }
 
 export function modificationOf(category, item) {
+  if (category === 'gadget') return null;
   return category === 'shell' ? item.reinforcement && REINFORCEMENTS[item.reinforcement] : item.binding && BINDINGS[item.binding];
 }
 
 export function itemStatsText(category, item) {
   const definition = definitionOf(category, item.kind);
+  if (category === 'gadget') return gadgetStatsText(definition);
   if (category === 'shell') return `🛡 ${shellDefense(definition, item)} · 🏃 ${percentText(definition.speedFactor * ((modificationOf(category, item) || {}).speedFactor || 1))} · 🗡️ ×${definition.attackFactor.toFixed(2)}`;
   if (definition.shield) return `🛡 +${shieldArmourOf(definition, item)} · block ${percentText(definition.blockChance)} · weight ${definition.weight}`;
   return `🗡️ +${clawAttack(definition, item)} · weight ${definition.weight || 0}`;
 }
 
+export function gadgetStatsText(definition) {
+  const parts = [];
+  if (definition.waterCapacityFactor !== 1) parts.push(`💧 +${percentText(definition.waterCapacityFactor - 1)}`);
+  if (definition.dryingFactor !== 1) parts.push(`☀️ −${percentText(1 - definition.dryingFactor)}`);
+  return parts.join(' · ');
+}
+
 export function itemStatsBreakdown(category, item) {
+  if (category === 'gadget') return null;
   const definition = definitionOf(category, item.kind);
   const base = category === 'shell' ? definition.defense : definition.attackBonus;
   const icon = category === 'shell' ? '🛡' : '🗡️';
@@ -63,6 +73,7 @@ export function itemStatsBreakdown(category, item) {
 
 export function itemAbilityText(definition, category, item) {
   const lines = [];
+  if (category === 'gadget' && definition.description) lines.push(`${definition.label} — ${definition.description}`);
   if (definition.ability) lines.push(`${definition.ability.label} — ${definition.ability.description}`);
   if (definition.healOnHit) lines.push(`Mend — every hit heals ${definition.healOnHit} HP`);
   const modification = item && modificationOf(category, item);

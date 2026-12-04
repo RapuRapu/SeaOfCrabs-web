@@ -1,4 +1,4 @@
-import { CLAWS, canAfford, salvageReturn } from './gear.js';
+import { CLAWS, canAfford, salvageReturn, LIST_OF_CATEGORY } from './gear.js';
 import { RESOURCE_TYPES } from './resources.js';
 import { STATION_KINDS } from './stationModels.js';
 import { element } from './workbench.js';
@@ -107,19 +107,17 @@ export function createStoragePanel(root, { gear, inventory, storage: defaultStor
     }
     for (const item of gear.state.shells.filter((shellItem) => shellItem.id !== gear.state.wornShellId)) storeItem(item.id, false);
     for (const item of gear.state.claws.filter((clawItem) => !gear.isWorn(clawItem.id) && CLAWS[clawItem.kind].cost)) storeItem(item.id, false);
+    for (const item of gear.state.gadgets.filter((gadgetItem) => !gear.isWorn(gadgetItem.id))) storeItem(item.id, false);
     onChange();
   }
 
   function storeItem(id, notify = true) {
     const found = gear.findItem(id);
     if (!found || gear.isWorn(id)) return;
-    if (found.category === 'shell') {
-      gear.state.shells = gear.state.shells.filter((item) => item.id !== id);
-      storage.shells.push(found.item);
-    } else {
-      gear.state.claws = gear.state.claws.filter((item) => item.id !== id);
-      storage.claws.push(found.item);
-    }
+    const listName = LIST_OF_CATEGORY[found.category];
+    gear.state[listName] = gear.state[listName].filter((item) => item.id !== id);
+    storage[listName] = storage[listName] || [];
+    storage[listName].push(found.item);
     if (notify) onChange();
   }
 
@@ -128,11 +126,13 @@ export function createStoragePanel(root, { gear, inventory, storage: defaultStor
     if (shellIndex >= 0) gear.state.shells.push(...storage.shells.splice(shellIndex, 1));
     const clawIndex = storage.claws.findIndex((item) => item.id === id);
     if (clawIndex >= 0) gear.state.claws.push(...storage.claws.splice(clawIndex, 1));
+    const gadgetIndex = (storage.gadgets || []).findIndex((item) => item.id === id);
+    if (gadgetIndex >= 0) gear.state.gadgets.push(...storage.gadgets.splice(gadgetIndex, 1));
     onChange();
   }
 
   function salvageStored(entry) {
-    const list = entry.category === 'shell' ? storage.shells : storage.claws;
+    const list = storage[LIST_OF_CATEGORY[entry.category]] || [];
     const refund = salvageReturn(entry.item.kind, definitionOf(entry.category, entry.item.kind));
     const index = list.indexOf(entry.item);
     if (!refund || index < 0) return;
@@ -149,8 +149,9 @@ export function createStoragePanel(root, { gear, inventory, storage: defaultStor
     onChange();
   }
 
-  const backpackEntries = () => [...gearEntries(gear.state.shells.filter((item) => !gear.isWorn(item.id)), gear.state.claws.filter((item) => !gear.isWorn(item.id))), ...materialEntries(inventory())];
-  const storageEntries = () => [...gearEntries(storage.shells, storage.claws), ...materialEntries(storage.inventory)];
+  const unworn = (list) => list.filter((item) => !gear.isWorn(item.id));
+  const backpackEntries = () => [...gearEntries(unworn(gear.state.shells), unworn(gear.state.claws), unworn(gear.state.gadgets)), ...materialEntries(inventory())];
+  const storageEntries = () => [...gearEntries(storage.shells, storage.claws, storage.gadgets || []), ...materialEntries(storage.inventory)];
 
   function entryFor(key, zone) {
     return (zone === 'storage' ? storageEntries() : backpackEntries()).find((entry) => entry.key === key) || null;

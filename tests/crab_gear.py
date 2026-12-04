@@ -127,7 +127,7 @@ with sync_playwright() as playwright:
     page.reload()
     page.wait_for_function('!!window.__debug', timeout=180000)
     restored = page.evaluate("() => { const d = __debug; return { version: d.save.version, built: d.workshop.built && d.home.hasStation('workshop'), spotBlocked: !d.world.isWalkable(d.home.stationOf('workshop').x, d.home.stationOf('workshop').z), worn: d.gear.wornShell().kind, claws: d.gear.wornClaws().kind, shells: d.gear.state.shells.length } }")
-    checks['saveRestores'] = {**restored, 'pass': restored == {'version': 8, 'built': True, 'spotBlocked': True, 'worn': 'cone', 'claws': 'shellEdged', 'shells': 3}}
+    checks['saveRestores'] = {**restored, 'pass': restored == {'version': 9, 'built': True, 'spotBlocked': True, 'worn': 'cone', 'claws': 'shellEdged', 'shells': 3}}
 
     legacy_context = browser.new_context(viewport={'width': 915, 'height': 412})
     legacy_context.add_init_script("localStorage.setItem('seaofcrabs-crab-save', JSON.stringify({ version: 1, x: 20, z: -30, heading: 1, worldTime: 100, inventory: { shellBits: 4, driftwood: 2 }, nodes: null, goalAnnounced: false, hasMoved: true }))")
@@ -136,7 +136,7 @@ with sync_playwright() as playwright:
     legacy_page.goto(URL)
     legacy_page.wait_for_function('!!window.__debug', timeout=180000)
     migrated = legacy_page.evaluate("() => { const d = __debug; return { version: d.save.version, x: Math.round(d.player.x), z: Math.round(d.player.z), inventory: { ...d.save.inventory }, worn: d.gear.wornShell().kind, built: d.home.hasStation('workshop') } }")
-    checks['migrateVersion1'] = {**migrated, 'pass': migrated['version'] == 8 and migrated['inventory'] == {'shellBits': 4, 'driftwood': 2} and migrated['worn'] == 'snail' and not migrated['built'] and abs(migrated['x'] - 20) <= 1 and abs(migrated['z'] + 30) <= 1}
+    checks['migrateVersion1'] = {**migrated, 'pass': migrated['version'] == 9 and migrated['inventory'] == {'shellBits': 4, 'driftwood': 2} and migrated['worn'] == 'snail' and not migrated['built'] and abs(migrated['x'] - 20) <= 1 and abs(migrated['z'] + 30) <= 1}
     legacy_context.close()
 
     phone_context = browser.new_context(viewport={'width': 412, 'height': 915}, device_scale_factor=2, is_mobile=True, has_touch=True)

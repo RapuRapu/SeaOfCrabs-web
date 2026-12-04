@@ -54,7 +54,7 @@ export function createMapView(root, { world, fog, bounds, waterLevel, cameraYaw,
     if (event.target === overlay) onClose();
   });
   const legend = element('div', 'map-legend', side);
-  for (const [className, text] of [['you', 'You'], ['door', 'Burrow exits'], ['remains', 'Your remains'], ['looter', 'Stolen gear'], ['rack', 'Drying rack'], ['boss', 'Boss lair']]) {
+  for (const [className, text] of [['you', 'You'], ['door', 'Home & waystation'], ['remains', 'Your remains'], ['looter', 'Stolen gear'], ['rack', 'Drying rack'], ['boss', 'Boss lair']]) {
     const entry = element('span', 'map-legend-entry', legend);
     element('span', `map-key ${className}`, entry);
     element('span', '', entry, text);

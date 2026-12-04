@@ -183,7 +183,7 @@ with sync_playwright() as playwright:
     page.wait_for_function('!!window.__debug', timeout=180000)
     reloaded = page.evaluate(RELOADED)
     print(json.dumps(reloaded))
-    checks['saved'] = reloaded == {'version': 8, 'stations': ['storage', 'workshop'], 'storageShells': 1, 'storedBits': 6, 'inYard': True}
+    checks['saved'] = reloaded == {'version': 9, 'stations': ['storage', 'workshop'], 'storageShells': 1, 'storedBits': 6, 'inYard': True}
     context.close()
 
     old_context, old = migrated_page(browser, V3_SAVE, errors)
@@ -199,7 +199,7 @@ with sync_playwright() as playwright:
       out.helperDelivered = (nest.box.inventory.shellBits || 0) > 0;
       return out; }''')
     print(json.dumps(moved))
-    checks['migratesBurrowToYard'] = moved['version'] == 8 and moved['stations'] == ['crabBed', 'helperNest', 'storage', 'workshop'] and moved['ids'] == [1, 2, 3, 5] and moved['inYard'] and moved['nestBox'] == 4 and moved['exitRefund'] == 4 and moved['playerHome'] and moved['noLegacyKeys']
+    checks['migratesBurrowToYard'] = moved['version'] == 9 and moved['stations'] == ['crabBed', 'helperNest', 'storage', 'workshop'] and moved['ids'] == [1, 2, 3, 5] and moved['inYard'] and moved['nestBox'] == 4 and moved['exitRefund'] == 4 and moved['playerHome'] and moved['noLegacyKeys']
     checks['helpersWorkFromYard'] = moved['helperDelivered']
     burrow_context.close()
 

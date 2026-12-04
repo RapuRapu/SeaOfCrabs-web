@@ -372,6 +372,43 @@ function buildGearGlowParticles() {
   return { mesh, update };
 }
 
+const KELP_WRAP_CENTER = new THREE.Vector3(0.3, 0.16, -0.2);
+const KELP_WRAP_BANDS = [
+  { radius: 0.7, width: 0.26, arc: 2, rotation: [0, 0, Math.PI / 2 + 0.35], squash: [1, 1, 1.05] },
+  { radius: 0.76, width: 0.22, arc: 2, rotation: [Math.PI / 2 + 0.4, 0.15, 0], squash: [1.05, 1, 0.95] },
+  { radius: 0.72, width: 0.2, arc: 1.3, rotation: [0.3, 0, 0.6], squash: [1.1, 1, 1] },
+];
+const KELP_WRAP_FRONDS = [
+  { x: 0.75, y: -0.1, z: -0.75, length: 0.95, width: 0.3, lean: 0.55, turn: 3.6 },
+  { x: 0.15, y: -0.2, z: -0.85, length: 0.8, width: 0.26, lean: 0.7, turn: 3.0 },
+  { x: 1.05, y: 0.2, z: -0.4, length: 0.7, width: 0.24, lean: 0.5, turn: 4.4 },
+];
+
+function buildKelpWrap() {
+  const group = new THREE.Group();
+  group.name = 'kelpWrap';
+  group.position.copy(KELP_WRAP_CENTER);
+  const material = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.24, 0.27, 0.07, THREE.SRGBColorSpace), roughness: 0.3, metalness: 0, side: THREE.DoubleSide });
+  for (const band of KELP_WRAP_BANDS) {
+    const ribbon = new THREE.CylinderGeometry(band.radius, band.radius, band.width, 40, 2, true, 0, Math.PI * band.arc);
+    const position = ribbon.attributes.position;
+    for (let index = 0; index < position.count; index++) position.setY(index, position.getY(index) * (0.75 + 0.25 * Math.sin(index * 1.7)));
+    const mesh = new THREE.Mesh(ribbon.scale(...band.squash), material);
+    mesh.rotation.set(...band.rotation);
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+  for (const frond of KELP_WRAP_FRONDS) {
+    const blade = new THREE.Mesh(new THREE.PlaneGeometry(frond.width, frond.length, 1, 5).translate(0, -frond.length / 2, 0), material);
+    const bend = blade.geometry.attributes.position;
+    for (let index = 0; index < bend.count; index++) bend.setZ(index, 0.12 * Math.sin(bend.getY(index) * 4));
+    blade.position.set(frond.x - KELP_WRAP_CENTER.x, frond.y - KELP_WRAP_CENTER.y, frond.z - KELP_WRAP_CENTER.z);
+    blade.rotation.set(frond.lean, frond.turn, 0);
+    group.add(blade);
+  }
+  return group;
+}
+
 export function createHermit(scene, quality, shellLook, { crabModel = 'player', scale = 1, bodyTint = null, weaponScale = 1 } = {}) {
   const useAsset = crabAssetLoaded(crabModel);
   const baseColor = new THREE.Color(1, 1, 1);
@@ -443,6 +480,13 @@ export function createHermit(scene, quality, shellLook, { crabModel = 'player', 
   }
   setShell(shellLook);
   shellPivot.add(shell);
+
+  const kelpWrap = buildKelpWrap();
+  kelpWrap.visible = false;
+  function setGadget(kind) {
+    kelpWrap.visible = kind === 'kelpWrap';
+  }
+  (assetRig ? shellModelPivot : shellPivot).add(kelpWrap);
   if (assetRig) {
     shellPivot.position.copy(assetRig.abdomenAnchor).add(ASSET_SHELL_OFFSET);
     shellPivot.scale.setScalar(ASSET_SHELL_SCALE);
@@ -648,7 +692,7 @@ export function createHermit(scene, quality, shellLook, { crabModel = 'player', 
     else clawMaterial.color.copy(baseColor);
   }
 
-  return { root, update, wetnessUniforms, setShell, setGearGlow, setClawGrowth, setBodyScale, setShellFitScale, setClawTint, setClawTines, setClawWeapon, playAttack, playHurt, playDeath, resetPose, clawPosition };
+  return { root, update, wetnessUniforms, setShell, setGadget, setGearGlow, setClawGrowth, setBodyScale, setShellFitScale, setClawTint, setClawTines, setClawWeapon, playAttack, playHurt, playDeath, resetPose, clawPosition };
 }
 
 const ASSET_SHELL_OFFSET = new THREE.Vector3(0, 0, 0);

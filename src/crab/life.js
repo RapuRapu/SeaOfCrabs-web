@@ -5,6 +5,8 @@ import { applySeaside, createMotionDepthMaterial } from './seaside.js';
 import { createScatterLayer, attemptsFor } from './scatter.js';
 import { channelInfluenceAt, TIDE_MIDDLE, TIDE_AMPLITUDE } from './world.js';
 
+const INLAND_POND_EDGE_Z = -110;
+
 const linearColor = (red, green, blue) => new THREE.Color().setRGB(red, green, blue, THREE.SRGBColorSpace);
 const SEAWEED_COLORS = [linearColor(0.2, 0.42, 0.14), linearColor(0.34, 0.5, 0.12), linearColor(0.5, 0.3, 0.14), linearColor(0.14, 0.34, 0.2)];
 const GRASS_COLORS = [linearColor(0.62, 0.68, 0.34), linearColor(0.74, 0.72, 0.4), linearColor(0.5, 0.6, 0.3)];
@@ -153,7 +155,7 @@ function seaweedPlacements(world, quality, chunk) {
   const { random } = chunk;
   const placements = [];
   for (let attempt = attemptsFor(random, SEAWEED_ATTEMPTS_PER_AREA * quality.density); attempt > 0; attempt--) {
-    const spot = walkableSpot(world, chunk, (x, z, height) => world.retained.levelAt(x, z) - height > 1.0 || (height < -3.0 && height > -6.0 && !world.isOnReef(x, z)));
+    const spot = walkableSpot(world, chunk, (x, z, height) => (z > INLAND_POND_EDGE_Z && world.retained.levelAt(x, z) - height > 1.0) || (height < -3.0 && height > -6.0 && !world.isOnReef(x, z)));
     if (!spot) continue;
     const bladeCount = 5 + Math.floor(random() * 9);
     const colorIndex = Math.floor(random() * SEAWEED_COLORS.length);
@@ -438,7 +440,7 @@ function buildFishSchool(world, quality) {
   const orbits = [];
   const swims = [];
   const tints = [];
-  for (const pool of world.pools) {
+  for (const pool of world.pools.filter((candidate) => !candidate.dunePond)) {
     const schoolSize = Math.round((pool.radiusX > 20 ? 22 : 6) * quality.density);
     for (let fish = 0; fish < schoolSize; fish++) {
       const reach = Math.min(pool.radiusX, pool.radiusZ) * (0.2 + random() * 0.24);
@@ -483,8 +485,8 @@ export function createLife(scene, world, quality) {
 
   const starfishColors = [linearColor(0.95, 0.42, 0.16), linearColor(0.82, 0.2, 0.24), linearColor(0.6, 0.3, 0.62), linearColor(0.98, 0.66, 0.2)];
   const anemoneColors = [linearColor(0.8, 0.42, 0.5), linearColor(0.42, 0.7, 0.62), linearColor(0.8, 0.58, 0.34), linearColor(0.58, 0.46, 0.76)];
-  const inPoolShallows = (x, z, height) => world.retained.levelAt(x, z) - height > 0.25;
-  const inPoolDepths = (x, z, height) => world.retained.levelAt(x, z) - height > 1.2;
+  const inPoolShallows = (x, z, height) => z > INLAND_POND_EDGE_Z && world.retained.levelAt(x, z) - height > 0.25;
+  const inPoolDepths = (x, z, height) => z > INLAND_POND_EDGE_Z && world.retained.levelAt(x, z) - height > 1.2;
   const onLowShore = (x, z, height) => height > -2.4 && height < -0.6;
 
   const starfishMesh = new THREE.Mesh(new THREE.BufferGeometry(), applySeaside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), { wetDarkening: 0.8, wetRoughness: 0.25, chromaticCaustics: quality.chromaticCaustics, vertexMotion: starfishMotion }));

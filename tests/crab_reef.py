@@ -110,7 +110,7 @@ with sync_playwright() as playwright:
     checks['plateauHeights'] = -3.6 < terrain['heights']['p05'] and terrain['heights']['max'] <= -1.1 and 0.15 <= terrain['exposedAtLowTide'] <= 0.5 and terrain['submergedAtMidTide'] > 0.95
     checks['walkableAndReachable'] = terrain['walkableShare'] > 0.7 and all(p['length'] > 0 for p in terrain['paths'])
     checks['dropOffEdge'] = terrain['dropBlocked'] == '21/21'
-    checks['reefPoolsHoldWater'] = len(terrain['reefPools']) == 5 and all(p['holdsAtLowTide'] and p['centerDepth'] > 2 for p in terrain['reefPools'])
+    checks['reefPoolsHoldWater'] = len(terrain['reefPools']) == 6 and all(p['holdsAtLowTide'] and p['centerDepth'] > 2 for p in terrain['reefPools'])
     checks['props'] = terrain['props'] == {'brainCoral': 135, 'barnacleRock': 117, 'branchCoral': 324, 'urchin': 180} and terrain['urchinsBlock']
     checks['reefResources'] = terrain['reefNodeCounts'] == {'coral': 56, 'seaGlass': 38} and terrain['reefNodesOnReef'] and terrain['reefNodesReachable'] == 94 and abs(terrain['starterCoral']['x'] - 14) < 0.01
     checks['beachUnchanged'] = terrain['homeItemsOffReef'] == 0 and terrain['shoreCrabsOffReef'] == 0

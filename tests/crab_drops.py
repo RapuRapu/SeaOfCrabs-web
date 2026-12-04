@@ -15,7 +15,7 @@ window.__drops = (() => {
   const equip = (shell, shellInvestment, claws, clawInvestment) => d.equipBuild(shell, claws, shellInvestment > 0 || clawInvestment > 0);
   const arenas = {
     giantLobster: { lair: { x: -250, z: 160 }, stand: { x: -250, z: 153 } },
-    shipCat: { lair: { x: -269, z: -171 }, stand: { x: -269, z: -162 } },
+    shipCat: { lair: { x: -529, z: -191 }, stand: { x: -529, z: -182 } },
     cook: { lair: { x: 322, z: -58 }, stand: { x: 316, z: -59 } },
   };
   function fight(kind, level, shell, shellInvestment, claws, clawInvestment, fed) {
@@ -100,10 +100,10 @@ with sync_playwright() as playwright:
     resting = page.evaluate(r"""() => {
       const d = window.__debug; const c = window.__drops; const out = {};
       d.save.bossDefeatedAt = {};
-      const cat = d.enemies.spawn('shipCat', -269, -171);
+      const cat = d.enemies.spawn('shipCat', -529, -191);
       c.silenceOthers([cat]);
       cat.health = 1; d.engage(cat);
-      c.place(-269, -165);
+      c.place(-529, -185);
       d.progression.setLevel(10); d.progression.state.health = d.progression.maxHealth();
       c.equip('coral', 9, 'coralTipped', 9);
       c.step(20, () => cat.state === 'dead');

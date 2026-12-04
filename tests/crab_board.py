@@ -53,6 +53,8 @@ FLOW = r'''
 
   d.helpers.setJob(helper.id, 'pebbles');
   Object.assign(helper, { state: 'resting', restTimer: 0 });
+  const pebbleNodes = d.resources.nodes.filter((node) => node.type === 'pebbles' && !node.gathered).sort((first, second) => Math.hypot(first.x - nest.x, first.z - nest.z) - Math.hypot(second.x - nest.x, second.z - nest.z));
+  for (const neighbour of pebbleNodes.slice(1, 4)) Object.assign(neighbour, { x: pebbleNodes[0].x + 3 * (pebbleNodes.indexOf(neighbour)), z: pebbleNodes[0].z });
   const pebblesBefore = nest.box.inventory.pebbles || 0;
   let biggestDrop = 0, last = pebblesBefore;
   for (let time = 0; time < 240 && biggestDrop < 2; time += 0.25) {

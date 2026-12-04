@@ -19,8 +19,9 @@ export function materialEntries(inventory) {
   return entries;
 }
 
-export function gearEntries(shells, claws) {
+export function gearEntries(shells, claws, gadgets = []) {
   const entries = [
+    ...gadgets.map((item) => ({ key: `item:${item.id}`, kind: 'gear', category: 'gadget', item })),
     ...shells.map((item) => ({ key: `item:${item.id}`, kind: 'gear', category: 'shell', item })),
     ...claws.filter((item) => CLAWS[item.kind].cost).map((item) => ({ key: `item:${item.id}`, kind: 'gear', category: 'claws', item })),
   ];
@@ -45,11 +46,11 @@ export function renderSlot(parent, entry, thumbnails, { selected = false, zone =
     return slot;
   }
   slot.dataset.slotItem = String(entry.item.id);
-  const image = thumbnails.itemImage(entry.category, entry.item.kind);
+  const image = entry.category === 'gadget' ? null : thumbnails.itemImage(entry.category, entry.item.kind);
   if (image) element('img', 'slot-image', slot).src = image;
-  else element('div', 'slot-emoji', slot, entry.category === 'shell' ? '🐚' : '🦀');
+  else element('div', 'slot-emoji', slot, entry.category === 'gadget' ? definition.icon : entry.category === 'shell' ? '🐚' : '🦀');
   element('div', 'slot-tier', slot, tierBadge(definition));
-  element('div', 'slot-category', slot, entry.category === 'claws' && !CLAWS[entry.item.kind].shield ? '🗡️' : '🛡️');
+  element('div', 'slot-category', slot, entry.category === 'gadget' ? '⚙️' : entry.category === 'claws' && !CLAWS[entry.item.kind].shield ? '🗡️' : '🛡️');
   if (modificationOf(entry.category, entry.item)) element('div', 'slot-modification', slot, '+');
   const badge = qualityBadge(entry.item);
   if (badge) element('div', `slot-quality quality-${entry.item.quality}`, slot, badge);

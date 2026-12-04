@@ -15,27 +15,29 @@ export function createBackpackPanel(root, { gear, inventory, thumbnails, onWear,
   const popupHost = element('div', 'item-popup-host', card);
   let selectedKey = null;
 
+  const categoryOfSlot = (slot) => (slot === 'shell' || slot === 'gadget' ? slot : 'claws');
   const wornEntry = (slot) => {
-    const item = slot === 'shell' ? gear.wornShell() : gear.heldIn(slot);
+    const item = slot === 'shell' ? gear.wornShell() : slot === 'gadget' ? gear.wornGadget() : gear.heldIn(slot);
     if (!item) return null;
-    return { key: `item:${item.id}`, kind: 'gear', category: slot === 'shell' ? 'shell' : 'claws', hand: slot === 'shell' ? null : slot, item, worn: true };
+    return { key: `item:${item.id}`, kind: 'gear', category: categoryOfSlot(slot), hand: categoryOfSlot(slot) === 'claws' ? slot : null, item, worn: true };
   };
   const capacityOf = (hand) => carryCapacity(hand, moltCount());
   const shellFitLabel = (item) => shellFit(SHELLS[item.kind], crabSizeOf(moltCount())).label;
   const fitsIn = (item, hand) => (CLAWS[item.kind].weight || 0) <= capacityOf(hand);
 
   function allEntries() {
-    return [...gearEntries(gear.state.shells.filter((item) => !gear.isWorn(item.id)), gear.state.claws.filter((item) => !gear.isWorn(item.id))), ...materialEntries(inventory())];
+    const unworn = (list) => list.filter((item) => !gear.isWorn(item.id));
+    return [...gearEntries(unworn(gear.state.shells), unworn(gear.state.claws), unworn(gear.state.gadgets)), ...materialEntries(inventory())];
   }
 
   function entryFor(key) {
-    return [wornEntry('shell'), wornEntry('big'), wornEntry('small'), ...allEntries()].find((entry) => entry && entry.key === key) || null;
+    return [wornEntry('shell'), wornEntry('big'), wornEntry('small'), wornEntry('gadget'), ...allEntries()].find((entry) => entry && entry.key === key) || null;
   }
 
   function wearEntry(entry, hand = null) {
     if (entry.kind !== 'gear') return;
     selectedKey = null;
-    if (entry.category === 'shell') return onWear(entry.item.id);
+    if (entry.category === 'shell' || entry.category === 'gadget') return onWear(entry.item.id);
     onWear(entry.item.id, hand || (fitsIn(entry.item, 'big') || !fitsIn(entry.item, 'small') ? 'big' : 'small'));
   }
 
@@ -45,7 +47,7 @@ export function createBackpackPanel(root, { gear, inventory, thumbnails, onWear,
   }
 
   function compareWithWorn(entry) {
-    if (entry.kind !== 'gear' || entry.worn) return null;
+    if (entry.kind !== 'gear' || entry.worn || entry.category === 'gadget') return null;
     const definition = definitionOf(entry.category, entry.item.kind);
     if (entry.category === 'shell') {
       const worn = gear.wornShell();
@@ -70,11 +72,12 @@ export function createBackpackPanel(root, { gear, inventory, thumbnails, onWear,
       }));
       return [{ label: consumable.useLabel, data: { eat: entry.type }, run: () => onUse(entry.type) }, ...quickSlotActions];
     }
-    if (entry.worn) return entry.category === 'shell' || CLAWS[entry.item.kind].cost ? [{ label: 'Take off', secondary: true, data: { unequip: entry.category }, run: () => unequipEntry(entry) }] : [];
+    if (entry.worn) return entry.category === 'shell' || entry.category === 'gadget' || CLAWS[entry.item.kind].cost ? [{ label: 'Take off', secondary: true, data: { unequip: entry.category }, run: () => unequipEntry(entry) }] : [];
     const salvage = salvageAction(entry, () => {
       selectedKey = null;
       onSalvage(entry.item.id);
     });
+    if (entry.category === 'gadget') return [{ label: 'Wear', data: { wear: String(entry.item.id) }, run: () => wearEntry(entry) }, ...(salvage ? [salvage] : [])];
     if (entry.category === 'shell') return [{ label: shellFitLabel(entry.item) ? `Wear — ${shellFitLabel(entry.item).toLowerCase()}` : 'Wear', secondary: Boolean(shellFitLabel(entry.item)), data: { wear: String(entry.item.id) }, run: () => wearEntry(entry) }, ...(salvage ? [salvage] : [])];
     const handActions = HANDS.map((hand) => {
       const weight = CLAWS[entry.item.kind].weight || 0;
@@ -86,16 +89,20 @@ export function createBackpackPanel(root, { gear, inventory, thumbnails, onWear,
 
   function renderEquipSlot(parent, slot) {
     const entry = wornEntry(slot);
-    const category = slot === 'shell' ? 'shell' : 'claws';
+    const category = categoryOfSlot(slot);
     const holder = element('div', 'equip-slot', parent);
     holder.dataset.slot = slot;
-    const weight = entry && slot !== 'shell' ? CLAWS[entry.item.kind].weight || 0 : 0;
-    element('div', 'equip-label', holder, slot === 'shell' ? 'Shell' : `${HAND_LABELS[slot]} ${weight}/${capacityOf(slot)}`);
+    const weight = entry && category === 'claws' ? CLAWS[entry.item.kind].weight || 0 : 0;
+    element('div', 'equip-label', holder, slot === 'shell' ? 'Shell' : slot === 'gadget' ? 'Gadget' : `${HAND_LABELS[slot]} ${weight}/${capacityOf(slot)}`);
     if (entry) {
       renderSlot(holder, entry, thumbnails, { selected: entry.key === selectedKey, zone: 'worn' });
       element('div', 'equip-name', holder, itemName(category, entry.item));
       element('div', 'equip-stats', holder, itemStatsText(category, entry.item));
       if (slot === 'shell' && shellFitLabel(entry.item)) element('div', 'equip-warning', holder, shellFitLabel(entry.item));
+    } else if (slot === 'gadget') {
+      element('div', 'slot-cell empty-cell', holder, '⚙️');
+      element('div', 'equip-name', holder, 'No gadget');
+      element('div', 'equip-stats', holder, 'Craft one at the workshop');
     } else {
       element('div', 'slot-cell empty-cell', holder, slot === 'shell' ? '—' : '🦀');
       element('div', 'equip-name', holder, slot === 'shell' ? 'No shell' : 'Empty');
@@ -115,6 +122,7 @@ export function createBackpackPanel(root, { gear, inventory, thumbnails, onWear,
     else element('div', 'doll-fallback', dollFrame, '🦀');
     const equipRow = element('div', 'equip-row', dollColumn);
     renderEquipSlot(equipRow, 'shell');
+    renderEquipSlot(equipRow, 'gadget');
     renderEquipSlot(equipRow, 'big');
     renderEquipSlot(equipRow, 'small');
     const gridColumn = element('div', 'grid-column', layout);

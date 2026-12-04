@@ -1,5 +1,13 @@
 export const SHORE = { slope: 0.055, duneStartZ: -74, duneFullZ: -128, duneHeight: 6.5, duneVariation: 3.5, seaDropStartZ: 82, seaDropEndZ: 126, seaDrop: 7.5 };
 
+export const WAYSTATION = {
+  boulder: { x: -256, z: -170, radius: 6.6, squash: 0.76, seed: 19 },
+  log: { lowX: -244, lowZ: -172.5, highX: -251.6, highZ: -168.6, radius: 0.85, seed: 47 },
+  wake: { x: -243.5, z: -168 },
+  reach: 4.6,
+};
+const DUNE_POND_SHAPE = { x: -236, z: -154, radiusX: 11, radiusZ: 8, floor: 0, crest: 0, seed: 83.1, dunePond: true };
+
 export const POOLS = [
   { x: 18, z: 8, radiusX: 34, radiusZ: 26, floor: -3.5, crest: 0.2, seed: 3.1 },
   { x: -56, z: 34, radiusX: 14, radiusZ: 11, floor: -4.1, crest: -0.85, seed: 8.4 },
@@ -13,6 +21,11 @@ export const POOLS = [
   { x: 352, z: 44, radiusX: 10, radiusZ: 8, floor: -4.4, crest: -1.2, seed: 47.3 },
   { x: -262, z: 122, radiusX: 11, radiusZ: 9, floor: -5.6, crest: -1.5, seed: 52.9, onReef: true },
   { x: -336, z: 152, radiusX: 10, radiusZ: 8, floor: -5.8, crest: -1.6, seed: 58.4, onReef: true },
+  { x: -452, z: 18, radiusX: 15, radiusZ: 11, floor: -3.9, crest: -0.6, seed: 63.2 },
+  { x: -598, z: 36, radiusX: 12, radiusZ: 9, floor: -4.3, crest: -1.0, seed: 68.8 },
+  { x: -690, z: 10, radiusX: 16, radiusZ: 12, floor: -3.6, crest: -0.3, seed: 72.4 },
+  { x: -548, z: 130, radiusX: 11, radiusZ: 9, floor: -5.6, crest: -1.5, seed: 77.9, onReef: true },
+  { ...DUNE_POND_SHAPE },
 ];
 
 export const REEF_INNER_EDGE_Z = 54;
@@ -75,7 +88,6 @@ export const BOULDERS = [
   { x: 40, z: 78, radius: 8.8, squash: 0.85, seed: 15 },
   { x: -20, z: 88, radius: 11.5, squash: 0.9, seed: 16 },
   { x: -92, z: 74, radius: 9.2, squash: 0.85, seed: 17 },
-  { x: -256, z: -170, radius: 6.6, squash: 0.76, seed: 19 },
   { x: 104, z: 84, radius: 12.5, squash: 0.95, seed: 20 },
   { x: -168, z: -30, radius: 9.6, squash: 0.78, seed: 21 },
   { x: -196, z: 40, radius: 6.2, squash: 0.66, seed: 22 },
@@ -87,6 +99,17 @@ export const BOULDERS = [
   { x: 334, z: 60, radius: 7.2, squash: 0.7, seed: 28 },
   { x: 360, z: -96, radius: 10.4, squash: 0.8, seed: 29 },
   { x: 152, z: 30, radius: 6.8, squash: 0.68, seed: 30 },
+  { x: -420, z: -38, radius: 9.2, squash: 0.8, seed: 31 },
+  { x: -476, z: 46, radius: 6.4, squash: 0.68, seed: 32 },
+  { x: -538, z: -20, radius: 11.6, squash: 0.84, seed: 33 },
+  { x: -612, z: 72, radius: 8.4, squash: 0.74, seed: 34 },
+  { x: -664, z: -54, radius: 7.6, squash: 0.72, seed: 35 },
+  { x: -728, z: 30, radius: 10.2, squash: 0.82, seed: 36 },
+  { x: -396, z: -130, radius: 8.8, squash: 0.7, seed: 37 },
+  { x: -470, z: -214, radius: 7.2, squash: 0.74, seed: 38 },
+  { x: -610, z: -160, radius: 9.8, squash: 0.78, seed: 39 },
+  { x: -700, z: -226, radius: 8.2, squash: 0.7, seed: 40 },
+  { x: -330, z: -205, radius: 6.8, squash: 0.72, seed: 41 },
 ];
 
 export const HOME_YARD = { x: 20, z: -30, radius: 13, floor: 1.55, blend: 9 };
@@ -101,15 +124,26 @@ export const DRIFT_LOGS = [
   { x: -66, z: -22, length: 28, radius: 2.2, heading: -0.9, seed: 9 },
   { x: -260, z: -40, length: 36, radius: 2.8, heading: 0.5, seed: 13 },
   { x: 318, z: -22, length: 30, radius: 2.4, heading: -0.4, seed: 17 },
+  { x: -500, z: -32, length: 34, radius: 2.6, heading: 0.2, seed: 21 },
+  { x: -640, z: -10, length: 26, radius: 2.1, heading: -0.7, seed: 25 },
+  { x: -380, z: -96, length: 22, radius: 1.9, heading: 1.1, seed: 29 },
+  { x: -580, z: -200, length: 30, radius: 2.3, heading: -0.3, seed: 33 },
 ];
 
 export const LEGACY_RELOCATIONS = [
-  { name: 'camp', from: { x: -88, z: -62 }, radius: 52, dx: -172, dz: -108 },
+  { name: 'camp', from: { x: -88, z: -62 }, radius: 52, dx: -432, dz: -128 },
   { name: 'hold', from: { x: 74, z: -66 }, radius: 50, dx: 216, dz: 6 },
   { name: 'lobster', from: { x: -62, z: 96 }, radius: 22, dx: -188, dz: 64 },
 ];
 const relocation = (name) => LEGACY_RELOCATIONS.find((entry) => entry.name === name);
 const moved = (name) => (point) => ({ ...point, x: point.x + relocation(name).dx, z: point.z + relocation(name).dz });
+
+export const WEST_DUNES_CAMP_MOVE = { from: { x: -260, z: -170 }, radius: 52, dx: -260, dz: -20 };
+
+export function relocateWestDunesCampPoint(x, z) {
+  const move = WEST_DUNES_CAMP_MOVE;
+  return Math.hypot(x - move.from.x, z - move.from.z) < move.radius ? { x: x + move.dx, z: z + move.dz } : { x, z };
+}
 
 export function relocateLegacyPoint(x, z) {
   const entry = LEGACY_RELOCATIONS.find((candidate) => Math.hypot(x - candidate.from.x, z - candidate.from.z) < candidate.radius);

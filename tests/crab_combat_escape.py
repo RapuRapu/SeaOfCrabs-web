@@ -11,6 +11,7 @@ START_FIGHT = r'''
   const cat = d.enemies.list.find((enemy) => enemy.kind === 'shipCat');
   const spot = d.navigation.nearestWalkable(cat.home.x + 4, cat.home.z, 8);
   Object.assign(d.player, { x: spot.x, z: spot.z, path: [], pathIndex: 0 });
+  d.moisture.refill();
   d.enemies.spawn('shipCat', cat.home.x, cat.home.z);
   d.enemies.startChase(cat);
   d.engage(cat);
@@ -46,13 +47,13 @@ with sync_playwright() as playwright:
     page.goto(URL)
     page.wait_for_function('!!window.__debug', timeout=180000)
     results = {}
-    for name, distance in [('zoomedOut', 70), ('default', 30)]:
+    for name, distance, tap_reach in [('zoomedOut', 70, 140), ('default', 30, 100)]:
         screens = page.evaluate(START_FIGHT, distance)
         cat_x, cat_y = screens['catScreen']
         away_x, away_y = screens['playerScreen'][0] - cat_x, screens['playerScreen'][1] - cat_y
         length = max(1, (away_x ** 2 + away_y ** 2) ** 0.5)
-        tap_x = min(400, max(12, cat_x + away_x / length * 100))
-        tap_y = min(700, max(80, cat_y + away_y / length * 100))
+        tap_x = min(400, max(12, cat_x + away_x / length * tap_reach))
+        tap_y = min(700, max(80, cat_y + away_y / length * tap_reach))
         page.touchscreen.tap(tap_x, tap_y)
         results[name + 'Away'] = page.evaluate(AFTER_TAP)
         screens = page.evaluate(START_FIGHT, distance)

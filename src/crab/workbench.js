@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applySeaside } from './seaside.js';
 import { createNoise2D } from '../noise.js';
-import { SHELLS, CLAWS, canAfford, QUALITIES, TOOL_TIERS, BINDINGS, REINFORCEMENTS, qualityForTools, refineCost } from './gear.js';
+import { SHELLS, CLAWS, GADGETS, LIST_OF_CATEGORY, canAfford, QUALITIES, TOOL_TIERS, BINDINGS, REINFORCEMENTS, qualityForTools, refineCost } from './gear.js';
 import { RESOURCE_TYPES } from './resources.js';
 import { CONSUMABLES } from './consumables.js';
-import { tierClass, tierBadge, itemName, itemStatsText, modificationOf } from './itemInfo.js';
+import { tierClass, tierBadge, itemName, itemStatsText, modificationOf, gadgetStatsText } from './itemInfo.js';
 import { renderStructureActions } from './inventoryView.js';
 
 export const WORKSHOP_REACH = 2.9;
@@ -168,19 +168,23 @@ export function createWorkbenchPanel(root, { gear, inventory, isDiscovered, onCr
     const entries = [
       ...Object.entries(SHELLS).filter(([, definition]) => definition.cost).map(([kind, definition]) => ({ category: 'shell', kind, definition })),
       ...Object.entries(CLAWS).filter(([, definition]) => definition.cost).map(([kind, definition]) => ({ category: 'claws', kind, definition })),
+      ...Object.entries(GADGETS).map(([kind, definition]) => ({ category: 'gadget', kind, definition })),
     ];
     const known = entries.filter(({ category, kind, definition }) => isDiscovered(category, kind, definition));
     const hidden = entries.length - known.length;
     for (const { category, kind, definition } of known) {
       const row = element('div', `item ${tierClass(definition)}`, body);
       const text = element('div', 'item-text', row);
-      element('div', 'item-name', text, `${category === 'shell' ? `${definition.label} · ${definition.role}` : definition.label} · ${tierBadge(definition)}`);
-      element('div', 'item-stats', text, category === 'shell' ? shellStatsText(definition) : `🗡️ +${definition.attackBonus} attack`);
-      const quality = qualityForTools(definition, gear.state.toolTier);
-      element('div', `item-quality quality-${quality}`, text, `${quality === 'masterwork' ? '★ ' : ''}${QUALITIES[quality].label} with your ${TOOL_TIERS[gear.state.toolTier].label.toLowerCase()}`);
+      element('div', 'item-name', text, category === 'gadget' ? `${definition.icon} ${definition.label} · Gadget` : `${category === 'shell' ? `${definition.label} · ${definition.role}` : definition.label} · ${tierBadge(definition)}`);
+      element('div', 'item-stats', text, category === 'gadget' ? gadgetStatsText(definition) : category === 'shell' ? shellStatsText(definition) : `🗡️ +${definition.attackBonus} attack`);
+      if (category === 'gadget') element('div', 'item-ability', text, definition.description);
+      else {
+        const quality = qualityForTools(definition, gear.state.toolTier);
+        element('div', `item-quality quality-${quality}`, text, `${quality === 'masterwork' ? '★ ' : ''}${QUALITIES[quality].label} with your ${TOOL_TIERS[gear.state.toolTier].label.toLowerCase()}`);
+      }
       if (definition.ability) element('div', 'item-ability', text, `${definition.ability.label} — ${definition.ability.description}`);
       if (definition.healOnHit) element('div', 'item-ability', text, `Mend — every hit heals ${definition.healOnHit} HP`);
-      const owned = (category === 'shell' ? gear.state.shells : gear.state.claws).filter((item) => item.kind === kind).length;
+      const owned = gear.state[LIST_OF_CATEGORY[category]].filter((item) => item.kind === kind).length;
       if (owned) element('div', 'item-owned', text, `Owned: ${owned}`);
       costRow(definition.cost, inventory(), text);
       const button = element('button', 'item-action', row, 'Craft');

@@ -9,7 +9,7 @@ import { createWeather, WEATHER_KINDS, FORCEABLE_WEATHER } from './weather.js';
 import { createRain } from './rain.js';
 import { createLightning } from './lightning.js';
 import { createNoiseTexture, createWaveGradientTexture } from './textures.js';
-import { createWorld, TIDE_MIDDLE, TIDE_AMPLITUDE, TIDE_PERIOD_SECONDS, HOME_BEACH_ENEMIES, REEF_ENEMIES, CAMP_ENEMIES, CAMP, isInCamp, HOLD_ENEMIES, HOLD, isInHold, PLAY_BOUNDS, relocateLegacyPoint } from './world.js';
+import { createWorld, TIDE_MIDDLE, TIDE_AMPLITUDE, TIDE_PERIOD_SECONDS, HOME_BEACH_ENEMIES, REEF_ENEMIES, CAMP_ENEMIES, CAMP, isInCamp, HOLD_ENEMIES, HOLD, isInHold, PLAY_BOUNDS, relocateLegacyPoint, relocateWestDunesCampPoint, PRE_WEST_DUNES_PLAY_BOUNDS, WAYSTATION, CAMP_PROPS, SHORE } from './world.js';
 import { createPipeline } from './pipeline.js';
 import { createWater } from './water.js';
 import { createProps } from './props.js';
@@ -26,7 +26,7 @@ import { createHud } from './hud.js';
 import { createTracks } from './tracks.js';
 import { createRipples } from './ripples.js';
 import { CONSUMABLES, QUICK_SLOT_COUNT } from './consumables.js';
-import { createGear, SHELLS, CLAWS, QUALITIES, REINFORCEMENTS, qualityFactor, shellDefenseOf, canAfford, BOSS_TROPHIES, MINIBOSS_MATERIALS, BOSS_MATERIAL_DROP, BOSS_ITEM_CHANCE, gearGlowLook, normalizeItem, HAND_LABELS, carryCapacity, shieldArmourOf, crabSizeOf, sizeLabel, GROWTH_PER_MOLT, shellFit, MOLTS_PER_SIZE } from './gear.js';
+import { createGear, SHELLS, CLAWS, QUALITIES, REINFORCEMENTS, qualityFactor, shellDefenseOf, canAfford, BOSS_TROPHIES, MINIBOSS_MATERIALS, BOSS_MATERIAL_DROP, BOSS_ITEM_CHANCE, gearGlowLook, normalizeItem, HAND_LABELS, carryCapacity, shieldArmourOf, crabSizeOf, sizeLabel, GROWTH_PER_MOLT, shellFit, MOLTS_PER_SIZE, GADGETS, definitionTable, LIST_OF_CATEGORY } from './gear.js';
 import { createWorkbenchModel, createWorkbenchPanel } from './workbench.js';
 import { createBackpackPanel } from './backpack.js';
 import { createStatusPanel } from './statusPanel.js';
@@ -54,7 +54,7 @@ const qualityName = chosenQualityName(searchParameters);
 const quality = QUALITY_LEVELS[qualityName];
 
 const SAVE_KEY = 'seaofcrabs-crab-save';
-const SAVE_VERSION = 8;
+const SAVE_VERSION = 9;
 const CAMP_NOTICE_MARGIN = 6;
 const AREA_ONE_FIRST_PLAY_BOUNDS = { minX: -118, maxX: 118, minZ: -118, maxZ: 118 };
 const CLAW_GROWTH_PER_MOLT = 0.05;
@@ -284,6 +284,13 @@ function createEmptySave() {
   return { version: SAVE_VERSION, x: HOME_SPOT.x, z: HOME_SPOT.z, heading: STARTING_HEADING, worldTime: STARTING_TIDE_TIME, inventory: {}, nodes: null, goalAnnounced: false, hasMoved: false, wetness: 0, wetHeight: 0, gear: null, workshopBuilt: false, craftedOnce: false, progression: null, remains: [], looters: [], home: null, storage: { inventory: {}, shells: [], claws: [] }, helpers: [], rack: null, wellFedSeconds: 0, reefFound: false, reefGearCrafted: false, campFound: false, campGearCrafted: false, holdFound: false, bossDefeatedAt: {} };
 }
 
+function moveCampWest(stored, migrated) {
+  if (stored.fog) migrated.fog = remapFog(stored.fog, PRE_WEST_DUNES_PLAY_BOUNDS, PLAY_BOUNDS);
+  migrated.remains = (stored.remains || []).map((entry) => ({ ...entry, ...relocateWestDunesCampPoint(entry.x, entry.z) }));
+  if (Number.isFinite(stored.x) && Number.isFinite(stored.z)) Object.assign(migrated, relocateWestDunesCampPoint(stored.x, stored.z));
+  migrated.nodes = null;
+}
+
 function migrateSave(stored) {
   const gearItemCount = stored.gear ? stored.gear.shells.length + stored.gear.claws.length : 0;
   const migrated = { ...createEmptySave(), ...stored, version: SAVE_VERSION };
@@ -295,6 +302,7 @@ function migrateSave(stored) {
     migrated.nodes = null;
   }
   if (stored.version < 8) moveBurrowToYard(stored, migrated);
+  if (stored.version >= 7 && stored.version < 9) moveCampWest(stored, migrated);
   return migrated;
 }
 
@@ -422,6 +430,7 @@ const hermit = createHermit(scene, quality, gear.wornLook());
 
 function applyWornLook() {
   hermit.setShell(gear.wornLook());
+  hermit.setGadget(gear.wornGadget() ? gear.wornGadget().kind : null);
   hermit.setGearGlow(gearGlowLook(gear.wornShell()), gearGlowLook(gear.wornClaws()));
   hermit.setClawGrowth(1 + CLAW_GROWTH_PER_MOLT * progression.moltCount('crusher'), 1 + CLAW_GROWTH_PER_MOLT * progression.moltCount('cutter'));
   hermit.setBodyScale(bodyGrowth());
@@ -452,7 +461,8 @@ function legacyDiscoveries(oldSave) {
   if (oldSave.holdFound) found.push('fishBone', 'wax');
   return found;
 }
-for (const item of [...storage.shells, ...storage.claws]) normalizeItem(item);
+storage.gadgets = storage.gadgets || [];
+for (const item of [...storage.shells, ...storage.claws, ...storage.gadgets]) normalizeItem(item);
 const placement = { station: null, moving: null, preview: null };
 const isPlacing = () => Boolean(placement.station) || Boolean(placement.moving);
 const isHome = () => home.isInYard(player.x, player.z);
@@ -1042,7 +1052,27 @@ const FLOOD_CHECK_SECONDS = 1;
 const HEADWIND_SLOWDOWN = 0.35;
 const weatherMemory = { kind: null, slotIndex: null, nextStrikeIn: LIGHTNING_MINIMUM_GAP, floodCheckIn: 0, rainWetness: 0 };
 
-const isSheltered = () => Math.hypot(player.x - home.shelterSpot.x, player.z - home.shelterSpot.z) < SHELTER_REACH;
+const WAYSTATION_SHELTER_SPOT = { x: (WAYSTATION.log.lowX + WAYSTATION.log.highX) / 2, z: (WAYSTATION.log.lowZ + WAYSTATION.log.highZ) / 2 };
+const isUnderHomeShelter = () => Math.hypot(player.x - home.shelterSpot.x, player.z - home.shelterSpot.z) < SHELTER_REACH;
+const isUnderWaystation = () => Math.hypot(player.x - WAYSTATION_SHELTER_SPOT.x, player.z - WAYSTATION_SHELTER_SPOT.z) < WAYSTATION.reach;
+const isSheltered = () => isUnderHomeShelter() || isUnderWaystation();
+const DUNE_HEAT_EXTRA = 0.5;
+const DUNE_HINT_MIN_DEPTH_Z = -90;
+const CASK_REACH = 2.6;
+const WATER_CASKS = CAMP_PROPS.filter((prop) => prop.kind === 'barrel');
+const isAtWaterCask = () => WATER_CASKS.some((cask) => Math.hypot(player.x - cask.x, player.z - cask.z) < cask.radius + CASK_REACH);
+function duneHeatAt(z, sunshine) {
+  const duneShare = THREE.MathUtils.smoothstep(-z, -SHORE.duneStartZ, -SHORE.duneFullZ);
+  return 1 + DUNE_HEAT_EXTRA * duneShare * sunshine;
+}
+
+function updateRestingPlace() {
+  const place = isUnderWaystation() ? 'waystation' : isUnderHomeShelter() ? 'home' : null;
+  if (!place || place === (save.wakeAt || 'home')) return;
+  save.wakeAt = place;
+  hud.log('progress', place === 'waystation' ? '🏕️ Waystation — if you fall, you will wake up here' : '🏠 Home shelter — if you fall, you will wake up here');
+  persist();
+}
 const SUN_BLOCKED_BY_CLOUD = 0.9;
 const moisture = createMoisture(save.moisture);
 const MOISTURE_NEWS = {
@@ -1055,17 +1085,27 @@ const MOISTURE_NEWS = {
 
 function updateMoisture(deltaTime) {
   if (!player.alive || player.dyingTimer > 0) return;
+  updateRestingPlace();
+  const sunshine = daylightAt(save.worldTime) * (1 - SUN_BLOCKED_BY_CLOUD * weather.state.cloud);
+  const atCask = isAtWaterCask();
+  if (atCask && !player.wasAtCask && moisture.state.water < moisture.state.waterCapacity - 1) hud.log('progress', "💧 You refill your shell from the pirates' water cask");
+  player.wasAtCask = atCask;
   const events = moisture.update(deltaTime, {
-    waterCapacity: shellWaterCapacity(gear.wornShell()),
-    inWater: player.waterDepth > BODY_WET_MINIMUM_DEPTH,
+    waterCapacity: Math.round(shellWaterCapacity(gear.wornShell()) * gear.gadgetEffect().waterCapacityFactor),
+    dryingMultiplier: gear.gadgetEffect().dryingFactor * duneHeatAt(player.z, sunshine),
+    inWater: player.waterDepth > BODY_WET_MINIMUM_DEPTH || atCask,
     headUnderwater: player.waterDepth > HEAD_UNDERWATER_DEPTH * player.size,
     onWetSand: player.y < tideState.wetLevel,
     sheltered: isSheltered() || isMolting(),
-    sunshine: daylightAt(save.worldTime) * (1 - SUN_BLOCKED_BY_CLOUD * weather.state.cloud),
+    sunshine,
     wind: weather.state.wind,
     rain: weather.state.rain,
   });
   for (const event of events) hud.log(...MOISTURE_NEWS[event]);
+  if (events.includes('driedOut') && player.z < DUNE_HINT_MIN_DEPTH_Z && !save.duneHintShown && !gear.state.gadgets.some((item) => item.kind === 'kelpWrap')) {
+    save.duneHintShown = true;
+    hud.log('progress', '🌿 The hot dunes bake you dry — a Kelp wrap from the workshop (6 kelp, 2 cord) keeps your gills wet much longer');
+  }
   if (moisture.state.drowning) drownTick(deltaTime);
 }
 
@@ -1561,9 +1601,9 @@ function openStation(station) {
 function craftItem(category, kind) {
   const item = gear.craft(category, kind, save.inventory);
   if (!item) return null;
-  const label = (category === 'shell' ? SHELLS : CLAWS)[kind].label;
+  const label = definitionTable(category)[kind].label;
   save.craftedOnce = true;
-  const craftedTier = (category === 'shell' ? SHELLS : CLAWS)[kind].tier;
+  const craftedTier = category === 'gadget' ? 0 : definitionTable(category)[kind].tier;
   if (craftedTier === 2) save.reefGearCrafted = true;
   if (craftedTier === 3) save.campGearCrafted = true;
   soundAt('craft');
@@ -1684,7 +1724,8 @@ function noteDiscoveries() {
 }
 
 function isRecipeDiscovered(category, kind, definition) {
-  const owned = category === 'shell' ? [...gear.state.shells, ...storage.shells] : [...gear.state.claws, ...storage.claws];
+  const listName = LIST_OF_CATEGORY[category];
+  const owned = [...gear.state[listName], ...(storage[listName] || [])];
   if (owned.some((item) => item.kind === kind)) return true;
   const known = noteDiscoveries();
   const keyMaterials = Object.keys(definition.cost).filter((type) => !ALWAYS_KNOWN_MATERIALS.has(type));
@@ -1721,7 +1762,7 @@ function moveStructureTo(x, z) {
 }
 
 function boxIsEmpty(box) {
-  return !box.shells.length && !box.claws.length && !Object.values(box.inventory).some((amount) => amount > 0);
+  return !box.shells.length && !box.claws.length && !(box.gadgets || []).length && !Object.values(box.inventory).some((amount) => amount > 0);
 }
 
 function dismantleStructure(target) {
@@ -2098,6 +2139,12 @@ function enemyKilled(enemy, attacker = null) {
     if (!BOSS_TROPHIES[enemy.kind] && !MINIBOSS_MATERIALS[enemy.kind]) hud.log('loot', pearls > 1 ? `The ${enemy.definition.label.toLowerCase()} dropped ${pearls} pearls!` : `The ${enemy.definition.label.toLowerCase()} dropped a pearl!`);
     refreshHud('pearls');
   }
+  const rareDrop = enemy.definition.rareDrop;
+  if (rareDrop && random() < rareDrop.chance) {
+    save.inventory[rareDrop.type] = (save.inventory[rareDrop.type] || 0) + 1;
+    hud.log('loot', `The ${enemy.definition.label.toLowerCase()} dropped ${RESOURCE_TYPES[rareDrop.type].icon} ${RESOURCE_TYPES[rareDrop.type].label.toLowerCase()}!`);
+    refreshHud(rareDrop.type);
+  }
   dropLoot(enemy);
   if (levelsGained) announceLevel();
   persist();
@@ -2111,7 +2158,8 @@ function announceLevel() {
 }
 
 function wakeSpot() {
-  return navigation.nearestWalkable(home.wakeSpot.x, home.wakeSpot.z, 10) || HOME_SPOT;
+  const spot = save.wakeAt === 'waystation' ? WAYSTATION.wake : home.wakeSpot;
+  return navigation.nearestWalkable(spot.x, spot.z, 10) || HOME_SPOT;
 }
 
 function die() {
@@ -2183,7 +2231,7 @@ function finishDeath() {
   progression.loseSkillOnDeath();
   player.softUntil = 0;
   const carried = Object.fromEntries(Object.entries(save.inventory).filter(([, amount]) => amount > 0));
-  if (dropped.shells.length || dropped.claws.length || Object.keys(carried).length) remains.add({ x: player.x, z: player.z, inventory: carried, gear: dropped });
+  if (dropped.shells.length || dropped.claws.length || dropped.gadgets.length || Object.keys(carried).length) remains.add({ x: player.x, z: player.z, inventory: carried, gear: dropped });
   save.inventory = {};
   applyWornLook();
   hermit.resetPose();
@@ -2876,7 +2924,7 @@ function openMap() {
     player: { x: player.x, z: player.z },
     playerHeading: player.heading,
     bosses: enemies.list.filter((enemy) => enemy.definition.boss || enemy.kind === 'gull').map((enemy) => ({ x: enemy.home.x, z: enemy.home.z })),
-    entrances: [{ x: YARD.x, z: YARD.z }],
+    entrances: [{ x: YARD.x, z: YARD.z }, ...(fog.isRevealed(WAYSTATION_SHELTER_SPOT.x, WAYSTATION_SHELTER_SPOT.z) ? [WAYSTATION_SHELTER_SPOT] : [])],
     remains: remains.list.map((entry) => ({ x: entry.x, z: entry.z })).filter((point) => fog.isRevealed(point.x, point.z)),
     looters: enemies.list.filter((enemy) => lootedItems(enemy).length && enemies.alive(enemy)).map((enemy) => ({ x: enemy.x, z: enemy.z })),
     rack: rack.exists ? { x: rack.state.x, z: rack.state.z } : null,

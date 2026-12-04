@@ -11,7 +11,7 @@ const SHOWN_REFRESH_DISTANCE = 24;
 const HOME_FOCUS = { x: 0, z: 0 };
 const AREA_ONE_ORIGINAL_WIDTH = 236;
 const REEF_AREA_GROWTH = 4.7;
-const scaledCount = (type, count) => (CAMP_TYPES.has(type) || HOLD_TYPES.has(type) ? count : Math.round(count * (REEF_TYPES.has(type) ? REEF_AREA_GROWTH : boundsWidth(PLAY_BOUNDS) / AREA_ONE_ORIGINAL_WIDTH)));
+const scaledCount = (type, count) => (CAMP_TYPES.has(type) || HOLD_TYPES.has(type) || DUNE_TYPES.has(type) ? count : Math.round(count * (REEF_TYPES.has(type) ? REEF_AREA_GROWTH : boundsWidth(PLAY_BOUNDS) / AREA_ONE_ORIGINAL_WIDTH)));
 const linearColor = (red, green, blue) => new THREE.Color().setRGB(red, green, blue, THREE.SRGBColorSpace);
 
 const DEFAULT_STACK_LIMIT = 50;
@@ -32,6 +32,7 @@ export const RESOURCE_TYPES = {
   cloth: { label: 'Cloth', icon: '🧵', count: 8, gatherSeconds: 1.3, standOff: 1.4 },
   fishBone: { label: 'Fish bone', icon: '🦴', count: 10, gatherSeconds: 1.2, standOff: 1.4 },
   wax: { label: 'Candle wax', icon: '🕯️', count: 8, gatherSeconds: 1.3, standOff: 1.3 },
+  fulgurite: { label: 'Fulgurite', icon: '⚡', count: 3, gatherSeconds: 1.8, standOff: 1.4, description: 'lightning-fused sand glass' },
   driedKelp: { label: 'Dried kelp', icon: '🍂', count: 0 },
   kelpPoultice: { label: 'Kelp poultice', icon: '🩹', count: 0 },
   cord: { label: 'Cord', icon: '🪢', count: 0 },
@@ -46,6 +47,9 @@ const PEARL_MINIMUM_POOL_DEPTH = 1.4;
 const REEF_TYPES = new Set(['coral', 'seaGlass']);
 const CAMP_TYPES = new Set(['scrap', 'cloth']);
 const HOLD_TYPES = new Set(['fishBone', 'wax']);
+const DUNE_TYPES = new Set(['fulgurite']);
+const INLAND_POND_EDGE_Z = -110;
+const FAR_DUNES = { maxX: -300, maxZ: -110 };
 
 function paint(geometry, colorAt) {
   const positions = geometry.attributes.position;
@@ -283,6 +287,18 @@ function buildWaxGeometry() {
   return mergeGeometries([stub, drip, wick].map((part) => (part.index ? part.toNonIndexed() : part)));
 }
 
+function buildFulguriteGeometry() {
+  const glass = linearColor(0.72, 0.8, 0.74);
+  const crust = linearColor(0.86, 0.76, 0.58);
+  const branches = [
+    { length: 1.6, radius: 0.16, turn: 0, rise: 0.08, at: [-0.7, 0.12, 0] },
+    { length: 0.9, radius: 0.1, turn: 0.7, rise: 0.12, at: [-0.1, 0.12, 0.05] },
+    { length: 0.7, radius: 0.08, turn: -0.9, rise: 0.06, at: [0.3, 0.1, -0.05] },
+    { length: 0.6, radius: 0.07, turn: 2.4, rise: 0.15, at: [-0.4, 0.1, 0.05] },
+  ].map(({ length, radius, turn, rise, at }) => paint(new THREE.CylinderGeometry(radius * 0.6, radius, length, 8, 5).translate(0, length / 2, 0).rotateZ(-Math.PI / 2 + rise).rotateY(turn).translate(...at), (color, x, y, z) => color.copy(crust).lerp(glass, 0.45 + 0.55 * Math.abs(Math.sin(x * 11 + z * 9)))));
+  return mergeGeometries(branches);
+}
+
 function buildSeaGlassGeometry() {
   const tints = [linearColor(0.42, 0.78, 0.74), linearColor(0.46, 0.66, 0.9), linearColor(0.6, 0.82, 0.5)];
   const chips = [
@@ -323,24 +339,25 @@ void main() {
 
 export function createResources(scene, overlay, world, quality, savedNodes, starterSpots) {
   const random = createRandom(2024);
-  const geometries = { shellBits: buildShellBitGeometry(), driftwood: buildDriftwoodGeometry(), seaLettuce: buildSeaLettuceGeometry(), kelp: buildKelpGeometry(), pebbles: buildPebblesGeometry(), clay: buildClayGeometry(), sand: buildSandGeometry(), pearls: buildPearlGeometry(), coral: buildCoralGeometry(), seaGlass: buildSeaGlassGeometry(), scrap: buildScrapGeometry(), cloth: buildClothGeometry(), fishBone: buildFishBoneGeometry(), wax: buildWaxGeometry() };
+  const geometries = { shellBits: buildShellBitGeometry(), driftwood: buildDriftwoodGeometry(), seaLettuce: buildSeaLettuceGeometry(), kelp: buildKelpGeometry(), pebbles: buildPebblesGeometry(), clay: buildClayGeometry(), sand: buildSandGeometry(), pearls: buildPearlGeometry(), coral: buildCoralGeometry(), seaGlass: buildSeaGlassGeometry(), scrap: buildScrapGeometry(), cloth: buildClothGeometry(), fishBone: buildFishBoneGeometry(), wax: buildWaxGeometry(), fulgurite: buildFulguriteGeometry() };
   const highTideMark = TIDE_MIDDLE + TIDE_AMPLITUDE;
   const isOnSideBar = (x, z, height) => !isOnReef(x, z) && height < -1.2 && height > -2.8 && channelInfluenceAt(x, z) > 0.4 && !isNearCrossing(x, z, 14);
   const accepts = {
     shellBits: (x, z, height) => !isOnReef(x, z) && !isInCamp(x, z) && height > TIDE_MIDDLE - 1.4 && height < highTideMark + 1.6 && world.retained.levelAt(x, z) - height < 0.2,
     driftwood: (x, z, height) => !isInCamp(x, z) && height > highTideMark + 0.4 && height < highTideMark + 3.6,
-    seaLettuce: (x, z, height) => !isOnReef(x, z) && (world.retained.levelAt(x, z) - height > 0.2 || (height > TIDE_MIDDLE - 1.6 && height < TIDE_MIDDLE + 0.6)),
+    seaLettuce: (x, z, height) => !isOnReef(x, z) && z > INLAND_POND_EDGE_Z && (world.retained.levelAt(x, z) - height > 0.2 || (height > TIDE_MIDDLE - 1.6 && height < TIDE_MIDDLE + 0.6)),
     kelp: (x, z, height) => !isOnReef(x, z) && !isInCamp(x, z) && height > TIDE_MIDDLE - 2.6 && height < TIDE_MIDDLE - 0.7,
     pebbles: (x, z, height) => !isOnReef(x, z) && !isInCamp(x, z) && height > highTideMark - 0.4 && height < highTideMark + 2.8,
     clay: (x, z, height) => !isOnReef(x, z) && !isInCamp(x, z) && height > TIDE_MIDDLE - 0.3 && height < TIDE_MIDDLE + 1.1 && world.retained.levelAt(x, z) - height < 0.2,
     sand: (x, z, height) => !isInCamp(x, z) && height > highTideMark + 1.2 && height < highTideMark + 5.5,
-    pearls: (x, z, height) => !isOnReef(x, z) && world.retained.levelAt(x, z) - height > PEARL_MINIMUM_POOL_DEPTH,
+    pearls: (x, z, height) => !isOnReef(x, z) && z > INLAND_POND_EDGE_Z && world.retained.levelAt(x, z) - height > PEARL_MINIMUM_POOL_DEPTH,
     coral: (x, z, height) => isOnReef(x, z) && height < -1.6 && height > -3.6,
     seaGlass: (x, z, height) => isOnReef(x, z) && height > -3.0,
     scrap: (x, z) => isInCamp(x, z),
     cloth: (x, z) => isInCamp(x, z),
     fishBone: (x, z) => isInHold(x, z),
     wax: (x, z) => isInHold(x, z),
+    fulgurite: (x, z) => x < FAR_DUNES.maxX && z < FAR_DUNES.maxZ && !isInCamp(x, z),
   };
   const transform = new THREE.Object3D();
   const nodes = [];
@@ -352,7 +369,7 @@ export function createResources(scene, overlay, world, quality, savedNodes, star
   for (const [type, definition] of Object.entries(RESOURCE_TYPES)) {
     if (!definition.count) continue;
     const count = scaledCount(type, definition.count) + (type === 'pearls' ? SIDE_BAR_PEARLS : 0);
-    const material = applySeaside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: { shellBits: 0.3, pearls: 0.3, seaGlass: 0.18, coral: 0.65, scrap: 0.4, wax: 0.5 }[type] ?? 0.9, side: THREE.DoubleSide }), { wetDarkening: 0.9, wetRoughness: { shellBits: 0.15, pearls: 0.15, seaGlass: 0.08, coral: 0.4 }[type] ?? 0.8, causticStrength: 1.2, chromaticCaustics: quality.chromaticCaustics, glow: type === 'seaLettuce' ? 0.14 : 0.22, glowPulse: true });
+    const material = applySeaside(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: { shellBits: 0.3, pearls: 0.3, seaGlass: 0.18, coral: 0.65, scrap: 0.4, wax: 0.5, fulgurite: 0.12 }[type] ?? 0.9, side: THREE.DoubleSide }), { wetDarkening: 0.9, wetRoughness: { shellBits: 0.15, pearls: 0.15, seaGlass: 0.08, coral: 0.4 }[type] ?? 0.8, causticStrength: 1.2, chromaticCaustics: quality.chromaticCaustics, glow: type === 'seaLettuce' ? 0.14 : 0.22, glowPulse: true });
     const mesh = new THREE.InstancedMesh(geometries[type], material, count);
     mesh.castShadow = !REEF_TYPES.has(type) && !CAMP_TYPES.has(type) && !HOLD_TYPES.has(type);
     mesh.receiveShadow = true;
@@ -413,14 +430,14 @@ export function createResources(scene, overlay, world, quality, savedNodes, star
     if (!shownAround || Math.hypot(x - shownAround.x, z - shownAround.z) > SHOWN_REFRESH_DISTANCE) showAround(x, z);
   }
 
-  const searchAreaOf = (type) => (CAMP_TYPES.has(type) ? CAMP_AREA : HOLD_TYPES.has(type) ? HOLD_AREA : REEF_TYPES.has(type) ? REEF_AREA : PLAY_BOUNDS);
+  const searchAreaOf = (type) => (DUNE_TYPES.has(type) ? { minX: PLAY_BOUNDS.minX, maxX: FAR_DUNES.maxX, minZ: PLAY_BOUNDS.minZ, maxZ: FAR_DUNES.maxZ } : CAMP_TYPES.has(type) ? CAMP_AREA : HOLD_TYPES.has(type) ? HOLD_AREA : REEF_TYPES.has(type) ? REEF_AREA : PLAY_BOUNDS);
 
   function relocate(node, avoid) {
     const onSideBar = node.type === 'pearls' && node.slot < SIDE_BAR_PEARLS;
     const accept = onSideBar ? isOnSideBar : accepts[node.type];
     const spot = world.randomSpot(random, (x, z, height) => accept(x, z, height) && (HOLD_TYPES.has(node.type) || !isInHold(x, z)) && !nodes.some((other) => other !== node && !other.gathered && Math.hypot(other.x - x, other.z - z) < 5) && (!avoid || Math.hypot(avoid.x - x, avoid.z - z) > 14), 400, onSideBar ? CHANNEL_AREA : searchAreaOf(node.type));
     if (!spot) return false;
-    Object.assign(node, { x: spot.x, y: spot.y, z: spot.z, heading: random() * Math.PI * 2, size: (node.type === 'shellBits' ? 0.6 : 0.85) + random() * 0.35, gathered: false });
+    Object.assign(node, { x: spot.x, y: spot.y, z: spot.z, heading: random() * Math.PI * 2, size: (node.type === 'shellBits' ? 0.6 : node.type === 'fulgurite' ? 1.6 : 0.85) + random() * 0.35, gathered: false });
     return true;
   }
 

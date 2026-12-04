@@ -5,9 +5,11 @@ import { createTerrain } from './terrain.js';
 import { shapeChannel, isTidalGround, channelRocks, channelInfluenceAt, thalwegPointAt, isNearCrossing } from './channel.js';
 
 export { channelCenterAt, sandbarCenterZAt, channelInfluenceAt, isOnChannelThalweg, thalwegPointAt, isNearCrossing } from './channel.js';
-import { WEST_REEF, DEEP_REEF, SANDBAR, CAMP_FLAT, GULL_PERCHES, relocateLegacyPoint, SHORE, POOLS, REEF_INNER_EDGE_Z, REEF_OUTER_EDGE_Z, REEF_DROP_LENGTH, REEF_EDGE_RAGGEDNESS, REEF_FLAT_HEIGHT, REEF_HIGHEST, BOULDERS, DRIFT_LOGS, LOBSTER_LAIR, REEF_PROP_KEEP_CLEAR, CAMP, CAT_LAIR, CAMP_PROPS, HOLD, COOK_SPOT, HOLD_PROPS, HOME_YARD, SHELTER } from './worldMap.js';
+import { relocateWestDunesCampPoint } from './worldMap.js';
+import { PRE_WEST_DUNES_PLAY_BOUNDS } from './worldBounds.js';
+import { WEST_REEF, DEEP_REEF, SANDBAR, CAMP_FLAT, GULL_PERCHES, relocateLegacyPoint, SHORE, POOLS, REEF_INNER_EDGE_Z, REEF_OUTER_EDGE_Z, REEF_DROP_LENGTH, REEF_EDGE_RAGGEDNESS, REEF_FLAT_HEIGHT, REEF_HIGHEST, BOULDERS, DRIFT_LOGS, LOBSTER_LAIR, REEF_PROP_KEEP_CLEAR, CAMP, CAT_LAIR, CAMP_PROPS, HOLD, COOK_SPOT, HOLD_PROPS, HOME_YARD, SHELTER, WAYSTATION } from './worldMap.js';
 
-export { relocateLegacyPoint, WORLD_BOUNDS, PLAY_BOUNDS, LOBSTER_LAIR, CAMP, CAT_LAIR, CAMP_PROPS, HOLD, COOK_SPOT, HOLD_PROPS };
+export { relocateLegacyPoint, WORLD_BOUNDS, PLAY_BOUNDS, LOBSTER_LAIR, CAMP, CAT_LAIR, CAMP_PROPS, HOLD, COOK_SPOT, HOLD_PROPS, SHORE, relocateWestDunesCampPoint, PRE_WEST_DUNES_PLAY_BOUNDS };
 export const DEEP_WATER_HEIGHT = -6.2;
 export const TIDE_MIDDLE = -0.9;
 export const TIDE_AMPLITUDE = 1.7;
@@ -57,6 +59,29 @@ function beachHeight(x, z) {
   return reefBlend > 0 ? lerp(height, reefHeight(x, z, height), reefBlend) : height;
 }
 
+const DUNE_POND_DEPTH = 1.7;
+const DUNE_POND_RIM_SAMPLES = 24;
+const DUNE_POND_RIM_REACH = 1.5;
+const DUNE_POND_SINK = 0.35;
+let poolCache = null;
+
+function resolvedPools() {
+  if (poolCache) return poolCache;
+  poolCache = POOLS.map((pool) => {
+    if (!pool.dunePond) return pool;
+    let lowestRim = Infinity;
+    for (let sample = 0; sample < DUNE_POND_RIM_SAMPLES; sample++) {
+      const angle = (sample / DUNE_POND_RIM_SAMPLES) * Math.PI * 2;
+      lowestRim = Math.min(lowestRim, beachHeight(pool.x + Math.cos(angle) * pool.radiusX * DUNE_POND_RIM_REACH, pool.z + Math.sin(angle) * pool.radiusZ * DUNE_POND_RIM_REACH));
+    }
+    const crest = lowestRim - DUNE_POND_SINK;
+    return { ...pool, crest, floor: crest - DUNE_POND_DEPTH };
+  });
+  return poolCache;
+}
+
+export const dunePond = () => resolvedPools().find((pool) => pool.dunePond);
+
 function poolShape(pool, x, z) {
   const offsetX = x - pool.x;
   const offsetZ = z - pool.z;
@@ -67,7 +92,7 @@ function poolShape(pool, x, z) {
 
 export function heightAt(x, z) {
   let height = beachHeight(x, z);
-  for (const pool of POOLS) {
+  for (const pool of resolvedPools()) {
     if (Math.hypot((x - pool.x) / pool.radiusX, (z - pool.z) / pool.radiusZ) > POOL_INFLUENCE_LIMIT) continue;
     const rimDistance = poolShape(pool, x, z);
     if (rimDistance > 1.45) continue;
@@ -95,7 +120,7 @@ function shapeLandmarks(x, z, height) {
   return shapeChannel(x, z, height);
 }
 
-export { HOME_YARD, SHELTER };
+export { HOME_YARD, SHELTER, WAYSTATION };
 export const isSandbarOpen = (seaLevel) => seaLevel < SANDBAR.top + SANDBAR.openBelowTop;
 
 
@@ -201,7 +226,7 @@ function buildRetainedWater() {
   };
   const pools = [];
   const touchedAreas = [];
-  for (const pool of POOLS) {
+  for (const pool of resolvedPools()) {
     const retainedLevel = pool.crest - RETAINED_BELOW_CREST;
     const pending = [grid.rowOf(pool.z) * columns + grid.columnOf(pool.x)];
     const area = { firstColumn: Infinity, lastColumn: -Infinity, firstRow: Infinity, lastRow: -Infinity };
@@ -427,8 +452,8 @@ export function isInCamp(x, z) {
 
 const SHELTER_CRAWL_HEIGHT = 0.9;
 
-function shelterLog(sampleHeight, boulder) {
-  const { lowX, lowZ, highX, highZ, radius, seed } = SHELTER.log;
+function shelterLog(sampleHeight, boulder, spec = SHELTER.log) {
+  const { lowX, lowZ, highX, highZ, radius, seed } = spec;
   const lowGround = sampleHeight(lowX, lowZ);
   const restDistance = Math.hypot(highX - boulder.x, highZ - boulder.z) / boulder.radius;
   const restHeight = boulder.y + boulder.radius * boulder.squash * Math.sqrt(Math.max(0, 1 - restDistance * restDistance)) * 0.95;
@@ -579,8 +604,8 @@ export function createWorld(quality) {
   const collisionField = buildCollisionField();
   const retained = buildRetainedWater();
   const ground = { heightAt: collisionField.sample, retained };
-  const boulders = [...BOULDERS, SHELTER.boulder, ...channelRocks()].map((boulder) => ({ ...boulder, y: collisionField.sample(boulder.x, boulder.z) - boulder.radius * boulder.squash * 0.22 }));
-  const logs = [...DRIFT_LOGS.map((log) => ({ ...log, y: collisionField.sample(log.x, log.z) })), shelterLog(collisionField.sample, boulders.find((boulder) => boulder.seed === SHELTER.boulder.seed))];
+  const boulders = [...BOULDERS, SHELTER.boulder, WAYSTATION.boulder, ...channelRocks()].map((boulder) => ({ ...boulder, y: collisionField.sample(boulder.x, boulder.z) - boulder.radius * boulder.squash * 0.22 }));
+  const logs = [...DRIFT_LOGS.map((log) => ({ ...log, y: collisionField.sample(log.x, log.z) })), shelterLog(collisionField.sample, boulders.find((boulder) => boulder.seed === SHELTER.boulder.seed)), shelterLog(collisionField.sample, boulders.find((boulder) => boulder.seed === WAYSTATION.boulder.seed), WAYSTATION.log)];
   const reefProps = placeReefProps(collisionField.sample, boulders);
   const morayDens = placeMorayDens(reefProps);
   const terrain = createTerrain({ heightAt, reefShareAt, reefOuterEdgeAt, channelInfluenceAt, retained, boulders, logs, quality });
@@ -633,13 +658,15 @@ const GULL_TERRITORY_EDGE_Z = -92;
 const GULL_TERRITORY_HALF_WIDTH = 110;
 const HIGH_TIDE_MARK = TIDE_MIDDLE + TIDE_AMPLITUDE;
 
+const WEST_DUNES_AREA = { minX: PLAY_BOUNDS.minX + 8, maxX: -300, minZ: PLAY_BOUNDS.minZ + 8, maxZ: -100 };
 export const HOME_BEACH_ENEMIES = [
   { kind: 'sandHopper', count: 28, packSize: [3, 4], accept: (world, x, z, height) => height > HIGH_TIDE_MARK + 0.6 && z > -74 && !isInCamp(x, z) && Math.hypot(x - HOLD.x, z - HOLD.z) > HOLD.halfLength + 6 && Math.hypot(x - CAMP.x, z - CAMP.z) > CAMP.radius + 8 && world.retained.levelAt(x, z) < height },
   { kind: 'velvetCrab', count: 8, area: CHANNEL_AREA, accept: (world, x, z, height) => channelInfluenceAt(x, z) > 0.4 && height < -2.4 && height > -5.8 },
-  { kind: 'shoreCrab', count: 10, accept: (world, x, z, height) => { if (isOnReef(x, z)) return false; const depth = world.retained.levelAt(x, z) - height; return depth > 0.3 && depth < 1.6; } },
+  { kind: 'shoreCrab', count: 10, accept: (world, x, z, height) => { if (isOnReef(x, z) || z < -110) return false; const depth = world.retained.levelAt(x, z) - height; return depth > 0.3 && depth < 1.6; } },
   { kind: 'gull', count: 1, spotsFrom: () => [GULL_PERCHES[0]], accept: () => true, territory: (x, z) => z < GULL_TERRITORY_EDGE_Z && Math.abs(x - GULL_PERCHES[0].x) < GULL_TERRITORY_HALF_WIDTH },
   { kind: 'gull', count: 1, spotsFrom: () => [GULL_PERCHES[1]], accept: () => true, territory: (x, z) => z < GULL_TERRITORY_EDGE_Z && Math.abs(x - GULL_PERCHES[1].x) < GULL_TERRITORY_HALF_WIDTH },
   { kind: 'rivalHermit', count: 5, accept: (world, x, z, height) => !isOnReef(x, z) && height > HIGH_TIDE_MARK && height < HIGH_TIDE_MARK + 3 && z > -74 && !isInCamp(x, z) && Math.hypot(x - HOLD.x, z - HOLD.z) > HOLD.halfLength + 6 && Math.hypot(x - CAMP.x, z - CAMP.z) > CAMP.radius + 8 && world.retained.levelAt(x, z) < height },
+  { kind: 'ghostCrab', count: 9, packSize: [1, 2], area: WEST_DUNES_AREA, accept: (world, x, z, height) => z < -100 && !isInCamp(x, z) && Math.hypot(x - CAMP.x, z - CAMP.z) > CAMP.radius + 10 && Math.hypot(x - WAYSTATION.wake.x, z - WAYSTATION.wake.z) > 22 && world.retained.levelAt(x, z) < height },
   { kind: 'rivalHermit', count: 2, area: REEF_AREA, accept: (world, x, z, height) => isOnReef(x, z) && height > -2 && awayFromLair(x, z, 6) },
 ];
 

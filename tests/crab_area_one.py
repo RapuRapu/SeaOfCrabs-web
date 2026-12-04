@@ -48,8 +48,8 @@ MIGRATED = r'''
     version: d.save.version,
     homeStillRevealed: d.fog.isRevealed(13, -21),
     farWestHidden: !d.fog.isRevealed(-330, 0),
-    remainsMovedToCamp: d.remains.list.length === 1 && Math.hypot(d.remains.list[0].x + 262, d.remains.list[0].z + 168) < 0.01,
-    playerMovedWithCamp: Math.hypot(d.player.x + 260, d.player.z + 172) < 8,
+    remainsMovedToCamp: d.remains.list.length === 1 && Math.hypot(d.remains.list[0].x + 522, d.remains.list[0].z + 188) < 0.01,
+    playerMovedWithCamp: Math.hypot(d.player.x + 520, d.player.z + 192) < 8,
   };
 }
 '''
@@ -74,7 +74,7 @@ with sync_playwright() as playwright:
     old.wait_for_function('!!window.__debug', timeout=180000)
     migrated = old.evaluate(MIGRATED)
     out.update(migrated)
-    out['version'] = migrated['version'] == 8
+    out['version'] = migrated['version'] == 9
     print(json.dumps(out, indent=1))
     ok = all(out.values()) and not errors
     print('errors', errors)

@@ -24,8 +24,8 @@ export function shellWaterCapacity(shellItem) {
   return Math.round((WATER_SECONDS_BY_SHELL_SIZE[size] || WATER_SECONDS_BY_SHELL_SIZE[1]) * qualityFactor);
 }
 
-export function dryingRate({ sunshine, wind, sheltered }) {
-  const rate = (SHADE_DRYING_RATE + SUN_DRYING_RATE * sunshine) * (1 + WIND_DRYING_SHARE * wind);
+export function dryingRate({ sunshine, wind, sheltered, dryingMultiplier = 1 }) {
+  const rate = (SHADE_DRYING_RATE + SUN_DRYING_RATE * sunshine) * (1 + WIND_DRYING_SHARE * wind) * dryingMultiplier;
   return sheltered ? rate * SHELTER_DRYING_FACTOR : rate;
 }
 
